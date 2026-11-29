@@ -83,6 +83,45 @@ Open the GymPro project in Vercel and go to **Settings → Environment Variables
 
 Keep the Vercel root at the repository root. [vercel.json](../../vercel.json) specifies the build command and `build/web` output. Redeploy **Production** after saving the variables. For a migrated workspace, sign in again and verify member counts, sample invoice balances, employee access, photos, reports, and **Settings → Download backup**. Accept the PWA update or reload the installed app to pick up the new build. Keep the old project and old Vercel values available until verification is complete. If you roll back, account for any writes already made on the new project before resuming production.
 
+## Monthly Google Drive backups
+
+Use the `ajinihat-gym` branch. The gym owner connects a Google account in **Settings → Google Drive backup**. This authorizes backup uploads while the owner is signed out of GymPro. The first ZIP is due in the current gym calendar month. Later ZIPs are due from the first day of each month in the gym timezone. The job checks every 15 minutes and retries failures. It saves `gympro-backup-YYYY-MM.zip` in My Drive. The archive contains the same synced records and referenced photos as **Download backup** and is limited to 48 MiB of input per run. Use the manual download for larger exports. [Google OAuth for offline access](https://developers.google.com/identity/protocols/oauth2/web-server) · [Google Drive uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
+
+1. In Google Cloud, enable the **Google Drive API**, configure the OAuth consent screen, and create a **Web application** OAuth client. Add this exact authorized redirect URI, replacing the project reference.
+
+   ```text
+   https://YOUR_SUPABASE_PROJECT_REF.supabase.co/functions/v1/google-drive-backup
+   ```
+
+   The function requests `openid`, `email`, and `https://www.googleapis.com/auth/drive.file`. Use an Internal OAuth app for an eligible Google Workspace organization or publish the External consent screen to Production before relying on monthly uploads. Testing-mode refresh tokens can expire in seven days. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
+
+2. Apply the [Google Drive backup migration](../../supabase/migrations/202611080008_google_drive_backups.sql) to the `ajinihat-gym` Supabase project. In Supabase Edge Function secrets, set the values below. Keep all credentials server-side.
+
+   | Secret | Value |
+   | --- | --- |
+   | `APP_ORIGIN` | This branch deployment's web origin, with no trailing slash |
+   | `GOOGLE_DRIVE_CLIENT_ID` | Google OAuth Web client ID |
+   | `GOOGLE_DRIVE_CLIENT_SECRET` | Google OAuth Web client secret |
+   | `DRIVE_BACKUP_ENCRYPTION_KEY` | Base64-encoded 32 random bytes for encrypting stored refresh tokens |
+   | `DRIVE_BACKUP_JOB_SECRET` | A separate strong random secret for the scheduled job |
+
+   Generate each random secret separately. For example, run this command twice in a private terminal and store the two outputs in your password manager.
+
+   ```powershell
+   node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))"
+   ```
+
+   Changing the encryption key makes previously stored Google tokens unreadable. Owners must reconnect to authorize new tokens.
+
+3. Deploy the Edge Function to the same project as the migration. The function validates the GymPro session and owner role for Settings actions, a one-time OAuth state for callbacks, and a separate job secret for scheduled calls.
+
+   ```powershell
+   npx --yes supabase functions deploy google-drive-backup "--remote=$ProjectRef" --use-api --no-verify-jwt
+   ```
+
+4. Set `gympro_project_url` in Supabase Vault to the project URL. Set `gympro_drive_backup_job_secret` to the same value as `DRIVE_BACKUP_JOB_SECRET`. Run [deploy_drive_backup_job.sql](../../supabase/deploy_drive_backup_job.sql) in that project's SQL Editor. [Supabase scheduling](https://supabase.com/docs/guides/functions/schedule-functions)
+5. Deploy the web build from `ajinihat-gym`, sign in as the gym owner, and use **Settings → Google Drive backup → Connect Google Drive**. Confirm the account, wait for the next scheduler check, then refresh the status and confirm the ZIP in My Drive. Disconnecting stops future uploads and removes the server's stored token. Existing ZIPs stay in Drive. To remove Google's authorization, revoke GymPro in your Google Account connections.
+
 ## Existing production Auth redirect record
 
 The hosted Supabase project uses `https://gym-management-indol.vercel.app` as its Auth Site URL. Production email confirmation and password recovery destinations are in the redirect allow-list. Local development on port 8080 is allowed explicitly, but is not the default email destination.

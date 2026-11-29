@@ -13,6 +13,7 @@ import '../features/receipts/data/invoice_document_repository.dart';
 import '../features/employees/employee_access.dart';
 import '../features/install/install_app_card.dart';
 import '../features/backup/gym_backup_card.dart';
+import '../features/backup/google_drive_backup_card.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -622,7 +623,9 @@ class WorkspaceContent extends StatelessWidget {
     }
     if (path == '/') return const Dashboard();
     if (path == '/sync') return const SyncCenter();
-    if (path == '/settings') return const SettingsPanel();
+    if (path == '/settings') {
+      return SettingsPanel(driveConnectionResult: queryParameters['drive']);
+    }
     if (path == '/reports') return const ReportsPage();
     if (path == '/notifications') {
       return NotificationCenter(queryParameters: queryParameters);
@@ -2222,7 +2225,8 @@ class _SyncActivity extends StatelessWidget {
 }
 
 class SettingsPanel extends StatelessWidget {
-  const SettingsPanel({super.key});
+  const SettingsPanel({super.key, this.driveConnectionResult});
+  final String? driveConnectionResult;
   @override
   Widget build(BuildContext context) {
     final access = context.read<WorkspaceRepository>().access;
@@ -2230,6 +2234,10 @@ class SettingsPanel extends StatelessWidget {
       children: [
         if (access.role == GymRole.owner) ...[
           const GymBackupCard(),
+          const SizedBox(height: 16),
+          GoogleDriveBackupCard(
+              key: ValueKey(driveConnectionResult),
+              connectionResult: driveConnectionResult),
           const SizedBox(height: 16),
         ],
         const ReceiptDesignCard(invoice: true),

@@ -541,5 +541,36 @@ await check('Manual employee sections restrict table reads, sync and direct acti
   await login(employeeUser);
   assert.ok((await db.query('select id from public.invoices where gym_id=$1',[gymA])).rows.length>0);
 });
+await check('Drive backups protect tokens, claim one monthly job and keep the retry file ID', async () => {
+  const state = randomUUID();
+  await db.exec('reset role; set role service_role');
+  await db.query(
+    'insert into public.drive_backup_oauth_states(id,gym_id,owner_id,verifier,claimed) values($1,$2,$3,$4,true)',
+    [state,gymA,a,'test-verifier']);
+  const encrypted = 'test-encrypted-token';
+  assert.equal(await rpc('finish_drive_backup_connection',[gymA,state,encrypted,'test-google-account','owner@example.test']),true);
+  assert.equal(await rpc('finish_drive_backup_connection',[gymA,state,encrypted,'test-google-account',null]),false);
+  await login(a);
+  await assert.rejects(()=>db.query('select encrypted_token from public.drive_backup_connections'),e=>e.code==='42501');
+  await assert.rejects(()=>rpc('claim_drive_backup',[]),e=>e.code==='42501');
+  await db.exec('reset role; set role service_role');
+  const first = await rpc('claim_drive_backup',[]);
+  assert.equal(first.gym_id,gymA);
+  assert.equal(first.pending_month.slice(0,7),today.slice(0,7));
+  assert.equal(await rpc('claim_drive_backup',[]),null);
+  const scheduled = JSON.parse((await rpc('get_scheduled_drive_backup',[gymA,first.lease_id])).snapshot);
+  assert.equal(scheduled.gym.id,gymA);
+  await assert.rejects(()=>rpc('get_scheduled_drive_backup',[gymB,first.lease_id]),e=>e.code==='42501');
+  await db.query("update public.drive_backup_connections set drive_file_id='retry-id',next_attempt_at=now()-interval '1 second' where gym_id=$1",[gymA]);
+  const retry = await rpc('claim_drive_backup',[]);
+  assert.notEqual(retry.lease_id,first.lease_id);
+  assert.equal(retry.drive_file_id,'retry-id');
+  await assert.rejects(()=>rpc('get_scheduled_drive_backup',[gymA,first.lease_id]),e=>e.code==='42501');
+  await db.query('update public.drive_backup_connections set last_month=pending_month,last_success_at=now(),next_attempt_at=now() where gym_id=$1',[gymA]);
+  assert.equal(await rpc('claim_drive_backup',[]),null);
+  await assert.rejects(()=>rpc('disconnect_drive_backup',[gymA,b]),e=>e.code==='42501');
+  await rpc('disconnect_drive_backup',[gymA,a]);
+  await assert.rejects(()=>rpc('get_scheduled_drive_backup',[gymA,retry.lease_id]),e=>e.code==='42501');
+});
 console.log(`${passed} database integration checks passed. Hosted Auth, Realtime and Storage were stubbed.`);
 await db.close();
