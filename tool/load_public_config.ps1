@@ -12,7 +12,7 @@ foreach ($line in Get-Content -LiteralPath $EnvFile) {
 $publicKey = $values['SUPABASE_PUBLISHABLE_KEY']
 if (!$publicKey) { $publicKey = $values['SUPABASE_ANON_KEY'] }
 if (!$values['SUPABASE_URL'] -or !$publicKey) {
-  throw 'Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) in .env.'
+  throw "Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) in $EnvFile."
 }
 if ($publicKey.StartsWith('sb_secret_')) { throw 'A secret key cannot be used in Flutter.' }
 if (!$publicKey.StartsWith('sb_publishable_')) {

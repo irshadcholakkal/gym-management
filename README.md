@@ -8,6 +8,8 @@ Flutter Web gym-management application with Supabase tenancy, a Drift SQLite cac
 
 For the local `.env` workflow, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, then run `./tool/run_web.ps1`, or choose **GymPro UAE (Supabase from .env)** in VS Code and press F5. The prelaunch task regenerates ignored `config.local.json` using an explicit public-key allow-list. Never pass the original `.env` to Flutter or bundle it as an asset: it may contain server secrets. Legacy `SUPABASE_ANON_KEY` remains supported.
 
+To test another Supabase project without changing `.env`, use `./tool/run_web.ps1 -EnvFile .env.local`. Follow the [Supabase account and project switch guide](deploy/production/README.md#switch-supabase-accounts-or-projects) for the database, Auth, Edge Functions, and Vercel setup.
+
 Use the Flutter SDK's bundled Dart. This machine also has an older standalone Dart on PATH, which cannot run these native-asset dependencies.
 
 ```powershell
