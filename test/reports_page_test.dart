@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:gym_saas/core/database/database.dart';
 import 'package:gym_saas/core/sync/workspace_repository.dart';
 import 'package:gym_saas/features/auth/domain/access.dart';
@@ -66,10 +67,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Download PDF'), findsNothing);
     await tester.enterText(find.byType(TextFormField), '2026');
+    await tester.tap(find.byType(SearchableDropdownFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'fEb');
+    await tester.pump();
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('February')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Generate report'));
     await tester.pumpAndSettle();
-    expect(source.requests.single.$1, 2026);
-    expect(source.requests.single.$2, isNotNull);
+    expect(source.requests.single, (2026, 2));
     expect(find.text('Download PDF'), findsOneWidget);
     expect(find.text('Export Excel'), findsOneWidget);
     expect(find.text('Export CSV'), findsOneWidget);

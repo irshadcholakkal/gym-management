@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import '../../core/database/database.dart';
 import '../../core/sync/workspace_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/record_labels.dart';
 import '../members/member_identity.dart';
@@ -162,13 +163,13 @@ Future<void> showMembershipWhatsApp(
                                   helperText:
                                       'Include country code, e.g. +971501234567')),
                           const SizedBox(height: 16),
-                          DropdownButtonFormField<String>(
+                          SearchableDropdownFormField<String>(
                               initialValue: selected,
                               decoration: const InputDecoration(
                                   labelText: 'Message template'),
                               items: [
                                 for (final key in templates.keys)
-                                  DropdownMenuItem(value: key, child: Text(key))
+                                  SearchableOption(value: key, label: key)
                               ],
                               onChanged: (value) {
                                 if (value != null) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -200,7 +201,7 @@ class _PayAllInvoicesDialogState extends State<PayAllInvoicesDialog> {
                     const Text(
                         'These invoices use different currencies. Pay them separately.'),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
+                  SearchableDropdownFormField<String>(
                       initialValue: method,
                       decoration:
                           const InputDecoration(labelText: 'Payment method'),
@@ -214,8 +215,8 @@ class _PayAllInvoicesDialogState extends State<PayAllInvoicesDialog> {
                           'online',
                           'other'
                         ])
-                          DropdownMenuItem(
-                              value: value, child: Text(displayLabel(value)))
+                          SearchableOption(
+                              value: value, label: displayLabel(value))
                       ],
                       onChanged: attempted
                           ? null

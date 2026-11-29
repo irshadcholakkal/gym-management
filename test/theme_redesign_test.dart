@@ -39,8 +39,15 @@ void main() {
     await tester.tap(find.byTooltip('Appearance'));
     await tester.pumpAndSettle();
     expect(find.text('Use device theme'), findsOneWidget);
-    await tester.tap(find.byWidgetPredicate((w) =>
-        w is CheckedPopupMenuItem<ThemeMode> && w.value == ThemeMode.dark));
+    final search = find.descendant(
+        of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await tester.enterText(search, 'unmatched');
+    await tester.pump();
+    expect(find.text('No matching options'), findsOneWidget);
+    await tester.enterText(search, 'DAr');
+    await tester.pump();
+    expect(find.text('Light'), findsNothing);
+    await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
     expect(preference.mode, ThemeMode.dark);
     await tester.pumpWidget(const SizedBox());

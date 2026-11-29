@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'searchable_dropdown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Soft surfaces with Emirates red accents in both appearances.
@@ -317,23 +318,22 @@ class ThemeSwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     final preference =
         context.dependOnInheritedWidgetOfExactType<ThemeScope>()?.notifier;
-    return PopupMenuButton<ThemeMode>(
+    return SearchablePopupButton<ThemeMode>(
       tooltip: 'Appearance',
       initialValue: preference?.mode ?? ThemeMode.system,
       icon: Icon(Theme.of(context).brightness == Brightness.dark
           ? Icons.dark_mode_outlined
           : Icons.light_mode_outlined),
       onSelected: (value) => preference?.select(value),
-      itemBuilder: (_) => [
+      items: [
         for (final mode in ThemeMode.values)
-          CheckedPopupMenuItem(
+          SearchableOption(
               value: mode,
-              checked: preference?.mode == mode,
-              child: Text(switch (mode) {
+              label: switch (mode) {
                 ThemeMode.system => 'Use device theme',
                 ThemeMode.light => 'Light',
                 ThemeMode.dark => 'Dark'
-              })),
+              }),
       ],
     );
   }

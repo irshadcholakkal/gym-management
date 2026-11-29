@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
 
@@ -71,7 +72,7 @@ Future<void> showAdjustment(
                   ),
                   const SizedBox(height: 16),
                   if (packageChange) ...[
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       decoration: const InputDecoration(
                         labelText: 'New package',
                       ),
@@ -81,30 +82,28 @@ Future<void> showAdjustment(
                               (jsonDecode(p.payload) as Map)['status'] ==
                               'active',
                         ))
-                          DropdownMenuItem(
+                          SearchableOption(
                             value: p.id,
-                            child: Text(
-                              (jsonDecode(p.payload) as Map)['name'] as String,
-                            ),
+                            label: (jsonDecode(p.payload) as Map)['name'] as String,
                           ),
                       ],
                       onChanged: attempted ? null : (v) => package = v,
                       validator: (v) => v == null ? 'Select a package' : null,
                     ),
                     const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       initialValue: policy,
                       decoration: const InputDecoration(
                         labelText: 'Change policy',
                       ),
                       items: const [
-                        DropdownMenuItem(
+                        SearchableOption(
                           value: 'next_renewal',
-                          child: Text('At next renewal'),
+                          label: 'At next renewal',
                         ),
-                        DropdownMenuItem(
+                        SearchableOption(
                           value: 'immediate',
-                          child: Text('Immediately with proration'),
+                          label: 'Immediately with proration',
                         ),
                       ],
                       onChanged: attempted ? null : (v) => policy = v!,

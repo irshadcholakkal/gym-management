@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -118,13 +119,13 @@ class _PlanChangeDialogState extends State<PlanChangeDialog> {
           const SizedBox(height:16),
           if(loading)const Center(child:CircularProgressIndicator())
           else if(attempted)Text('New plan: ${q?['new_plan_name']??package}')
-          else DropdownButtonFormField<String>(initialValue:package,decoration:const InputDecoration(labelText:'New plan'),
-            items:[for(final plan in choices)DropdownMenuItem(value:plan.id,child:Text((jsonDecode(plan.payload) as Map)['name'] as String))],
+          else SearchableDropdownFormField<String>(initialValue:package,decoration:const InputDecoration(labelText:'New plan'),
+            items:[for(final plan in choices)SearchableOption(value:plan.id,label: (jsonDecode(plan.payload) as Map)['name'] as String)],
             onChanged:(value){package=value;unawaited(review());},validator:(value)=>value==null?'Choose a new plan':null),
           const SizedBox(height:12),
-          DropdownButtonFormField<String>(initialValue:policy,decoration:const InputDecoration(labelText:'When should it change?'),
-            items:const [DropdownMenuItem(value:'immediate',child:Text('Immediately — calculate the difference')),
-              DropdownMenuItem(value:'next_renewal',child:Text('At the next renewal'))],
+          SearchableDropdownFormField<String>(initialValue:policy,decoration:const InputDecoration(labelText:'When should it change?'),
+            items:const [SearchableOption(value:'immediate',label: 'Immediately — calculate the difference'),
+              SearchableOption(value:'next_renewal',label: 'At the next renewal')],
             onChanged:attempted||loading?null:(value){policy=value!;unawaited(review());}),
           const SizedBox(height:12),
           if(policy=='next_renewal')const Text('The current plan stays until it ends. A scheduled membership and invoice will be created, using any available member credit.'),

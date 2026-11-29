@@ -110,20 +110,17 @@ void main() {
           closeTo(searchCenter.dy, 1));
       await tester.tap(find.byTooltip('Filter records'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byWidgetPredicate((widget) =>
-          widget is CheckedPopupMenuItem<String> &&
-          widget.value == 'archived'));
+      await tester.tap(find.text('Archived'));
       await tester.pumpAndSettle();
-      expect(find.text('No records yet'), findsOneWidget);
+      expect(find.text('No matching records'), findsOneWidget);
       await tester.tap(find.byTooltip('Filter: Archived'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byWidgetPredicate((widget) =>
-          widget is CheckedPopupMenuItem<String> && widget.value == 'all'));
+      await tester.tap(find.text('All records'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Record actions').first);
       await tester.pumpAndSettle();
-      expect(find.text('Edit record'), findsOneWidget);
-      await tester.tapAt(const Offset(2, 2));
+      expect(find.text('Edit member'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Amina');
       await tester.pump(const Duration(milliseconds: 250));

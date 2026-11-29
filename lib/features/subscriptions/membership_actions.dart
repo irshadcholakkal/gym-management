@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import '../../core/searchable_dropdown.dart';
 import '../../core/database/database.dart';
 import '../auth/domain/access.dart';
 import 'domain/membership_status.dart';
@@ -63,14 +64,15 @@ class MembershipActions extends StatelessWidget {
           button(
               'whatsapp', 'WhatsApp message', CupertinoIcons.chat_bubble_text),
           if (more.isNotEmpty)
-            PopupMenuButton<String>(
+            SearchablePopupButton<String>(
                 enabled: enabled,
                 tooltip: 'More membership options',
                 onSelected: (action) => onAction(action, record),
-                itemBuilder: (_) => [
+                items: [
                       for (final (action, label, icon) in more)
-                        PopupMenuItem(
+                        SearchableOption(
                             value: action,
+                            label: label,
                             enabled: action != 'delete' || !hasPaymentHistory,
                             child: ListTile(
                                 dense: true,

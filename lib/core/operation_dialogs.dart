@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:printing/printing.dart';
 import 'package:uuid/uuid.dart';
@@ -162,17 +163,16 @@ Future<void> showServerOperation(
                   ),
                   SizedBox(height: 16),
                   if (type == 'subscribe') ...[
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       initialValue: member,
                       decoration: InputDecoration(
                           labelText: '1. Member',
                           prefixIcon: Icon(CupertinoIcons.person)),
                       items: [
                         for (final r in members)
-                          DropdownMenuItem(
+                          SearchableOption(
                             value: r.id,
-                            child: Text(
-                                memberNameWithId(jsonDecode(r.payload) as Map)),
+                            label: memberNameWithId(jsonDecode(r.payload) as Map),
                           ),
                       ],
                       onChanged: attempted || renewal
@@ -182,7 +182,7 @@ Future<void> showServerOperation(
                           v == null ? 'Select a synced member' : null,
                     ),
                     SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       initialValue: package,
                       decoration: InputDecoration(
                           labelText: '2. Plan',
@@ -193,11 +193,9 @@ Future<void> showServerOperation(
                               (jsonDecode(p.payload) as Map)['status'] ==
                               'active',
                         ))
-                          DropdownMenuItem(
+                          SearchableOption(
                             value: r.id,
-                            child: Text(
-                              (jsonDecode(r.payload) as Map)['name'] as String,
-                            ),
+                            label: (jsonDecode(r.payload) as Map)['name'] as String,
                           ),
                       ],
                       onChanged:
@@ -318,7 +316,7 @@ Future<void> showServerOperation(
                     ),
                   if (type == 'transition') ...[
                     SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       initialValue: action,
                       decoration: InputDecoration(
                           labelText: 'Action',
@@ -333,9 +331,9 @@ Future<void> showServerOperation(
                             'pause',
                           if (repo.access.administer) ...['extend', 'cancel'],
                         ])
-                          DropdownMenuItem(
+                          SearchableOption(
                             value: a,
-                            child: Text(displayLabel(a)),
+                            label: displayLabel(a),
                           ),
                       ],
                       onChanged: attempted || initialAction != null
@@ -391,7 +389,7 @@ Future<void> showServerOperation(
                       },
                     ),
                     SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       initialValue: method,
                       decoration: InputDecoration(
                           labelText: 'Payment method',
@@ -406,9 +404,9 @@ Future<void> showServerOperation(
                           'online',
                           'other',
                         ])
-                          DropdownMenuItem(
+                          SearchableOption(
                             value: m,
-                            child: Text(displayLabel(m)),
+                            label: displayLabel(m),
                           ),
                       ],
                       onChanged: attempted ? null : (v) => method = v!,
@@ -450,7 +448,7 @@ Future<void> showServerOperation(
                           prefixIcon: const Icon(Icons.phone_outlined)),
                     ),
                     SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       initialValue: role,
                       decoration: InputDecoration(
                           labelText: 'Role',
@@ -463,9 +461,9 @@ Future<void> showServerOperation(
                           'receptionist',
                           'staff',
                         ])
-                          DropdownMenuItem(
+                          SearchableOption(
                             value: r,
-                            child: Text(displayLabel(r)),
+                            label: displayLabel(r),
                           ),
                       ],
                       onChanged: (v) => update(() {

@@ -25,6 +25,7 @@ import '../features/members/member_identity.dart';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -552,7 +553,7 @@ class WorkspaceSyncAction extends StatelessWidget {
                     : pending > 0
                         ? '$pending changes awaiting confirmation'
                         : 'Workspace synchronized');
-            return PopupMenuButton<String>(
+            return SearchablePopupButton<String>(
               tooltip: 'Sync workspace',
               onSelected: (value) {
                 if (value == 'sync') unawaited(sync.sync());
@@ -574,14 +575,14 @@ class WorkspaceSyncAction extends StatelessWidget {
                             ? Theme.of(context).colorScheme.error
                             : Theme.of(context).colorScheme.primary),
               ),
-              itemBuilder: (_) => [
-                PopupMenuItem<String>(enabled: false, child: Text(message)),
-                PopupMenuItem<String>(
+              items: [
+                SearchableOption<String>(enabled: false, label: message),
+                SearchableOption<String>(
                     value: 'sync',
                     enabled: !status.running,
-                    child: Text('Sync now')),
-                PopupMenuItem<String>(
-                    value: 'center', child: Text('Open sync center')),
+                    label: 'Sync now'),
+                SearchableOption<String>(
+                    value: 'center', label: 'Open sync center'),
               ],
             );
           },
@@ -1139,7 +1140,7 @@ class _RecordDirectoryState extends State<RecordDirectory> {
                 ),
               ),
               SizedBox(width: 4),
-              PopupMenuButton<String>(
+              SearchablePopupButton<String>(
                 tooltip: filter == 'all'
                     ? 'Filter records'
                     : 'Filter: ${displayLabel(filter)}',
@@ -1151,11 +1152,11 @@ class _RecordDirectoryState extends State<RecordDirectory> {
                             ? null
                             : Theme.of(context).colorScheme.primary)),
                 initialValue: filter,
-                itemBuilder: (_) => [
+                items: [
                   for (final option in directoryFilters(kind))
-                    CheckedPopupMenuItem<String>(
+                    SearchableOption<String>(
                       value: option.value,
-                      checked: filter == option.value,
+                      label: option.label,
                       child: SizedBox(
                         width: 260,
                         child: Padding(
@@ -1850,31 +1851,31 @@ Future<void> showRecordEditor(
                       ),
                     ),
                   if (!member)
-                    DropdownButtonFormField<String>(
+                    SearchableDropdownFormField<String>(
                       initialValue: unit,
                       decoration: InputDecoration(
                           labelText: 'Duration unit',
                           prefixIcon: const Icon(Icons.date_range_outlined)),
                       items: [
                         for (final u in ['days', 'weeks', 'months', 'years'])
-                          DropdownMenuItem(
+                          SearchableOption(
                             value: u,
-                            child: Text(displayLabel(u)),
+                            label: displayLabel(u),
                           ),
                       ],
                       onChanged: (v) => unit = v!,
                     ),
                   SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
+                  SearchableDropdownFormField<String>(
                     initialValue: status,
                     decoration: InputDecoration(
                         labelText: 'Status',
                         prefixIcon: const Icon(Icons.verified_outlined)),
                     items: [
                       for (final s in ['active', 'inactive', 'archived'])
-                        DropdownMenuItem(
+                        SearchableOption(
                           value: s,
-                          child: Text(displayLabel(s)),
+                          label: displayLabel(s),
                         ),
                     ],
                     onChanged: (v) => status = v!,
@@ -1977,14 +1978,15 @@ class RecordActionsMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final buttons = actions.whereType<IconButton>().toList();
     if (buttons.isEmpty) return SizedBox.shrink();
-    return PopupMenuButton<int>(
+    return SearchablePopupButton<int>(
       tooltip: 'Record actions',
       icon: Icon(CupertinoIcons.ellipsis, size: 20),
       onSelected: (index) => buttons[index].onPressed?.call(),
-      itemBuilder: (_) => [
+      items: [
         for (var i = 0; i < buttons.length; i++)
-          PopupMenuItem(
+          SearchableOption(
               value: i,
+              label: buttons[i].tooltip ?? 'Open',
               enabled: buttons[i].onPressed != null,
               child: Row(children: [
                 buttons[i].icon,

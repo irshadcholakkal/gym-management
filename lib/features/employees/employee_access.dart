@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -103,7 +104,7 @@ Future<void> showEmployeeAccess(
                                 : 'Start with a letter; do not use the emp- prefix';
                           }),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<GymRole>(
+                      SearchableDropdownFormField<GymRole>(
                           initialValue: role,
                           decoration: const InputDecoration(
                               labelText: 'Role',
@@ -111,10 +112,10 @@ Future<void> showEmployeeAccess(
                           items: [
                             for (final value in GymRole.values
                                 .where((value) => value != GymRole.owner))
-                              DropdownMenuItem(
+                              SearchableOption(
                                   value: value,
-                                  child: Text(value.name[0].toUpperCase() +
-                                      value.name.substring(1)))
+                                  label: value.name[0].toUpperCase() +
+                                      value.name.substring(1))
                           ],
                           onChanged: busy
                               ? null

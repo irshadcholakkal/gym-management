@@ -1,6 +1,7 @@
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -199,16 +200,15 @@ class _ReportsPageState extends State<ReportsPage> {
                 if (!yearly && !custom)
                   SizedBox(
                       width: 170,
-                      child: DropdownButtonFormField<int>(
-                        isExpanded: true,
+                      child: SearchableDropdownFormField<int>(
                         initialValue: month,
                         decoration: const InputDecoration(labelText: 'Month'),
                         items: [
                           for (var i = 1; i <= 12; i++)
-                            DropdownMenuItem(
+                            SearchableOption(
                                 value: i,
-                                child: Text(DateFormat.MMMM()
-                                    .format(DateTime(2000, i))))
+                                label: DateFormat.MMMM()
+                                    .format(DateTime(2000, i)))
                         ],
                         onChanged: busy
                             ? null
