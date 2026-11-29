@@ -40,7 +40,7 @@ class RecordLabels {
             : jsonDecode(payload) as Map<String, dynamic>;
       });
   String member(Map data) {
-    final snapshot = data['snapshot'] as Map?;
+    final snapshot = data['snapshot'] is Map ? data['snapshot'] as Map : null;
     final subscription = lookup('subscriptions', data['subscription_id']);
     final invoice = lookup('invoices', data['invoice_id']);
     final member = lookup('members',
@@ -58,9 +58,10 @@ class RecordLabels {
     final subscription = data['subscription_id'] == null
         ? data
         : lookup('subscriptions', data['subscription_id']);
+    final packageSnapshot = subscription['package_snapshot'];
     return (data['snapshot'] is Map ? data['snapshot']['package_name'] : null)
             ?.toString() ??
-        (subscription['package_snapshot'] as Map?)?['name']?.toString() ??
+        (packageSnapshot is Map ? packageSnapshot['name']?.toString() : null) ??
         lookup(
           'membership_packages',
           subscription['package_id'],

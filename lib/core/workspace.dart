@@ -150,6 +150,7 @@ Future<void> openRecordDetails(
                   ? const []
                   : actions.whereType<IconButton>().toList(),
               onOperation: (action, target) {
+                if (!context.mounted) return;
                 if (action == 'invoice') {
                   showInvoiceDocument(context, target);
                 } else if (action == 'whatsapp') {
@@ -166,7 +167,7 @@ Future<void> openRecordDetails(
                 } else if (action == 'package') {
                   showAdjustment(context, target, packageChange: true);
                 } else if (action == 'invoices' || action == 'receipt') {
-                  Navigator.of(context)
+                  Navigator.of(context, rootNavigator: true)
                       .popUntil((route) => route is! PopupRoute);
                   context.navigateTo(action == 'invoices'
                       ? '/payments?subscription=${Uri.encodeQueryComponent(target.id)}'
@@ -637,6 +638,8 @@ class WorkspaceContent extends StatelessWidget {
       // Read the route builder's state rather than looking up a departing
       // page's removed registry entry during a ShellRoute transition.
       initialFilter: queryParameters['filter'] ?? 'all',
+      focusedRecord: queryParameters['record'],
+      focusedSubscription: queryParameters['subscription'],
     );
   }
 }
@@ -1051,10 +1054,16 @@ class EmptyPanel extends StatelessWidget {
 
 class RecordDirectory extends StatefulWidget {
   const RecordDirectory(
-      {super.key, required this.kind, this.photos, this.initialFilter = 'all'});
+      {super.key,
+      required this.kind,
+      this.photos,
+      this.initialFilter = 'all',
+      this.focusedRecord,
+      this.focusedSubscription});
   final MemberPhotos? photos;
   final String kind;
   final String initialFilter;
+  final String? focusedRecord, focusedSubscription;
   @override
   State<RecordDirectory> createState() => _RecordDirectoryState();
 }
@@ -1095,7 +1104,9 @@ class _RecordDirectoryState extends State<RecordDirectory> {
   void didUpdateWidget(RecordDirectory oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.kind != widget.kind ||
-        oldWidget.initialFilter != widget.initialFilter) {
+        oldWidget.initialFilter != widget.initialFilter ||
+        oldWidget.focusedRecord != widget.focusedRecord ||
+        oldWidget.focusedSubscription != widget.focusedSubscription) {
       _searchTimer?.cancel();
       query = '';
       filter = widget.initialFilter;
@@ -1106,16 +1117,9 @@ class _RecordDirectoryState extends State<RecordDirectory> {
   @override
   Widget build(BuildContext context) {
     final repo = context.read<WorkspaceRepository>(), kind = widget.kind;
-    final focusedRecord = GoRouter.maybeOf(context)
-        ?.routeInformationProvider
-        .value
-        .uri
-        .queryParameters['record'];
-    final focusedSubscription = GoRouter.maybeOf(context)
-        ?.routeInformationProvider
-        .value
-        .uri
-        .queryParameters['subscription'];
+    final focusedRecord = widget.focusedRecord;
+    final focusedSubscription = widget.focusedSubscription;
+    final directoryContext = context;
     final editable = kind == 'members' && repo.access.editMembers ||
         kind == 'membership_packages' && repo.access.administer;
     return Focus(
@@ -1126,11 +1130,8 @@ class _RecordDirectoryState extends State<RecordDirectory> {
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                onPressed: () => context.navigateTo(GoRouter.of(context)
-                    .routeInformationProvider
-                    .value
-                    .uri
-                    .path),
+                onPressed: () =>
+                    context.navigateTo(GoRouterState.of(context).uri.path),
                 icon: Icon(Icons.arrow_back),
                 label: Text('Show all records'),
               ),
@@ -1615,8 +1616,9 @@ class _RecordDirectoryState extends State<RecordDirectory> {
                                                     fontSize: 11)),
                                           ])),
                                   trailing: StatusBadge(membership.status),
-                                  onTap: () => openRecordDetails(context, r,
-                                      repo, widget.photos, const []),
+                                  onTap: () => openRecordDetails(
+                                      directoryContext, r, repo, widget.photos,
+                                      const []),
                                 ),
                               );
                             }
@@ -1659,8 +1661,8 @@ class _RecordDirectoryState extends State<RecordDirectory> {
                                   : Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: actions),
-                              onTap: () => openRecordDetails(
-                                  context, r, repo, widget.photos, actions),
+                              onTap: () => openRecordDetails(directoryContext,
+                                  r, repo, widget.photos, actions),
                             );
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,

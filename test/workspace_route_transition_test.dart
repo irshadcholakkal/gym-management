@@ -39,7 +39,37 @@ void main() {
             'status': i == 29 ? 'archived' : 'active',
             'version': 1
           }
-        }
+        },
+      {
+        'kind': 'subscriptions',
+        'record_id': 'membership',
+        'payload': {
+          'member_id': '0',
+          'package_snapshot': {'name': 'Monthly plan'},
+          'start_date': '2026-01-01',
+          'end_exclusive': '2026-02-01',
+          'status': 'active',
+          'version': 1,
+        },
+      },
+      for (final (id, subscription) in [
+        ('matching-invoice', 'membership'),
+        ('other-invoice', 'other-membership'),
+      ])
+        {
+          'kind': 'invoices',
+          'record_id': id,
+          'payload': {
+            'member_id': '0',
+            'subscription_id': subscription,
+            'total_minor': 10000,
+            'paid_minor': 0,
+            'credit_minor': 0,
+            'currency': 'AED',
+            'due_date': '2026-01-15',
+            'version': 1,
+          },
+        },
     ], 30);
     final router = GoRouter(routes: [
       ShellRoute(
@@ -55,11 +85,14 @@ void main() {
                   TextButton(
                       onPressed: () => context.go('/members?filter=archived'),
                       child: const Text('Archived members')),
+                  TextButton(
+                      onPressed: () => context.go('/subscriptions'),
+                      child: const Text('Memberships')),
                 ]),
                 Expanded(child: child)
               ])),
           routes: [
-            for (final path in ['/', '/members'])
+            for (final path in ['/', '/members', '/subscriptions', '/payments'])
               GoRoute(
                   path: path,
                   pageBuilder: (_, state) => NoTransitionPage<void>(
@@ -89,6 +122,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 records - Page 1'), findsOneWidget);
     expect(find.text('Member 29'), findsOneWidget);
+    await tester.tap(find.text('Memberships'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Member 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Membership details'), findsOneWidget);
+    await tester.ensureVisible(find.text('View invoices'));
+    await tester.tap(find.text('View invoices'));
+    await tester.pumpAndSettle();
+    expect(find.text('Membership details'), findsNothing);
+    expect(find.text('1 records - Page 1'), findsOneWidget);
+    expect(find.text('Show all records'), findsOneWidget);
+    await tester.tap(find.text('Show all records'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 records - Page 1'), findsOneWidget);
     await tester.tap(find.text('Overview'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

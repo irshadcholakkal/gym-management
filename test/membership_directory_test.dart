@@ -54,6 +54,19 @@ void main() {
           'version': 1
         }
       },
+      {
+        'kind': 'invoices',
+        'record_id': 'invoice',
+        'payload': {
+          'subscription_id': 'membership',
+          'member_id': 'member',
+          'total_minor': 10000,
+          'currency': 'AED',
+          'due_date': '2026-11-01',
+          'status': 'unpaid',
+          'version': 1,
+        },
+      },
     ], 1);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -88,11 +101,16 @@ void main() {
           image.dispose();
         });
       }
+      await tester.tap(find.text('Amina Hassan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Membership details'), findsOneWidget);
+      expect(find.textContaining('Quarterly plan'), findsWidgets);
+      expect(find.text('Balance due: AED 100.00'), findsOneWidget);
+      expect(find.text('Record payment'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Close details'));
+      await tester.pumpAndSettle();
     }
-    await tester.tap(find.text('Amina Hassan'));
-    await tester.pumpAndSettle();
-    expect(find.text('Membership details'), findsOneWidget);
-    expect(find.textContaining('Quarterly plan'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

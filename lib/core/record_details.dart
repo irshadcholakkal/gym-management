@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'error_message.dart';
+import 'loading_skeleton.dart';
 import '../features/members/member_photos.dart';
 import '../features/members/member_identity.dart';
 import '../features/receipts/domain/invoice_html.dart';
@@ -130,7 +131,17 @@ class RecordDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<CachedRecord>>(
-        stream: repository.records,
+        stream: repository.watchKinds([
+          record.kind,
+          'members',
+          'membership_packages',
+          'subscriptions',
+          if (repository.access.finances) 'invoices',
+          if (repository.access.finances && record.kind == 'members') ...[
+            'payments',
+            'receipts',
+          ],
+        ]),
         builder: (context, snapshot) {
           final records = snapshot.data ?? <CachedRecord>[];
           final current = records
@@ -138,7 +149,7 @@ class RecordDetails extends StatelessWidget {
                   .firstOrNull ??
               record;
           final m = jsonDecode(current.payload) as Map<String, dynamic>;
-          final labels = RecordLabels(records);
+          final labels = RecordLabels.lazy(records);
           final scheme = Theme.of(context).colorScheme;
           final status = current.kind == 'subscriptions'
               ? MembershipStatus(m).status
@@ -244,41 +255,58 @@ class RecordDetails extends StatelessWidget {
                       currency),
                   CupertinoIcons.creditcard),
           ];
-          final memberPayments = records
-              .where((r) =>
-                  r.kind == 'payments' &&
-                  (jsonDecode(r.payload) as Map)['member_id'] == current.id)
-              .map((r) => r.id)
-              .toSet();
-          final related = records.where((r) {
-            if (!['subscriptions', 'payments', 'invoices', 'receipts']
-                .contains(r.kind)) {
-              return false;
-            }
-            if (!repository.access.finances && r.kind != 'subscriptions') {
-              return false;
-            }
-            final data = jsonDecode(r.payload) as Map;
-            if (data['deleted_at'] != null ||
-                data['deleted_with_membership'] != null) {
-              return false;
-            }
-            return data['member_id'] == current.id ||
-                (r.kind == 'receipts' &&
-                    memberPayments.contains(data['payment_id'])) ||
-                (r.kind == 'receipts' &&
-                    m['member_number'] != null &&
-                    (data['snapshot'] as Map?)?['member_number']?.toString() ==
-                        m['member_number'].toString());
-          }).toList()
-            ..sort((a, b) => ((jsonDecode(b.payload) as Map)['created_at'] ??
-                    (jsonDecode(b.payload) as Map)['start_date'] ??
-                    '')
-                .toString()
-                .compareTo(((jsonDecode(a.payload) as Map)['created_at'] ??
-                        (jsonDecode(a.payload) as Map)['start_date'] ??
-                        '')
-                    .toString()));
+          final memberPayments = !member
+              ? <String>{}
+              : records
+                  .where((r) =>
+                      r.kind == 'payments' &&
+                      labels.lookup(r.kind, r.id)['member_id'] == current.id)
+                  .map((r) => r.id)
+                  .toSet();
+          final related = !member
+              ? <CachedRecord>[]
+              : records.where((r) {
+                  if (!['subscriptions', 'payments', 'invoices', 'receipts']
+                      .contains(r.kind)) {
+                    return false;
+                  }
+                  if (!repository.access.finances &&
+                      r.kind != 'subscriptions') {
+                    return false;
+                  }
+                  final data = labels.lookup(r.kind, r.id);
+                  if (data['deleted_at'] != null ||
+                      data['deleted_with_membership'] != null) {
+                    return false;
+                  }
+                  return data['member_id'] == current.id ||
+                      (r.kind == 'receipts' &&
+                          memberPayments.contains(data['payment_id'])) ||
+                      (r.kind == 'receipts' &&
+                          m['member_number'] != null &&
+                          (data['snapshot'] is Map
+                                  ? data['snapshot']['member_number']
+                                      ?.toString()
+                                  : null) ==
+                              m['member_number'].toString());
+                }).toList()
+            ..sort((a, b) {
+              final left = labels.lookup(a.kind, a.id);
+              final right = labels.lookup(b.kind, b.id);
+              return (right['created_at'] ?? right['start_date'] ?? '')
+                  .toString()
+                  .compareTo((left['created_at'] ?? left['start_date'] ?? '')
+                      .toString());
+            });
+          final membershipInvoices =
+              current.kind == 'subscriptions' && repository.access.finances
+                  ? records
+                      .where((r) =>
+                          r.kind == 'invoices' &&
+                          labels.lookup(r.kind, r.id)['subscription_id'] ==
+                              current.id)
+                      .toList()
+                  : const <CachedRecord>[];
           return SingleChildScrollView(
             padding: EdgeInsets.all(
                 MediaQuery.sizeOf(context).width < 600 ? 16 : 24),
@@ -366,13 +394,12 @@ class RecordDetails extends StatelessWidget {
                         record: current,
                         onOperation: onOperation!,
                         access: repository.access,
-                        hasPaymentHistory: records.any((r) {
-                          if (r.kind != 'invoices') return false;
-                          final invoice = jsonDecode(r.payload) as Map;
-                          return invoice['subscription_id'] == current.id &&
-                              ((invoice['paid_minor'] as int? ?? 0) > 0 ||
-                                  (invoice['credit_minor'] as int? ?? 0) > 0);
-                        })),
+                        hasPaymentHistory: membershipInvoices.any((r) {
+                          final invoice = labels.lookup(r.kind, r.id);
+                          return (invoice['paid_minor'] as int? ?? 0) > 0 ||
+                              (invoice['credit_minor'] as int? ?? 0) > 0;
+                        }),
+                        paymentHistoryLoaded: snapshot.hasData),
                   if (member && photos != null)
                     _DetailSection(
                         title: 'Profile photo',
@@ -387,40 +414,54 @@ class RecordDetails extends StatelessWidget {
                         subtitle:
                             'Membership dates and payment status are separate. Record a payment only after receiving it.',
                         child: Column(children: [
-                          for (final invoice in records.where((r) =>
-                              r.kind == 'invoices' &&
-                              (jsonDecode(r.payload)
-                                      as Map)['subscription_id'] ==
-                                  current.id))
+                          if (snapshot.hasError)
+                            const Text('Unable to load membership invoices.')
+                          else if (!snapshot.hasData)
+                            const SkeletonRows(
+                                count: 2, label: 'Loading membership invoices')
+                          else if (membershipInvoices.isEmpty)
+                            const Text('No invoices for this membership yet.'),
+                          for (final invoice in membershipInvoices)
                             Builder(builder: (context) {
-                              final data = jsonDecode(invoice.payload) as Map;
+                              final data =
+                                  labels.lookup(invoice.kind, invoice.id);
                               final due = (data['total_minor'] as int? ?? 0) -
                                   (data['paid_minor'] as int? ?? 0) -
                                   (data['credit_minor'] as int? ?? 0);
-                              return ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: const Icon(CupertinoIcons.doc_text),
-                                  onTap: onOperation == null
-                                      ? null
-                                      : () => onOperation!('invoice', invoice),
-                                  title: Text(data['status'] == 'voided'
-                                      ? 'Invoice voided'
-                                      : 'Balance due: ${Money.format(due, data['currency'] as String? ?? 'AED')}'),
-                                  subtitle: Text(
-                                      'Due ${displayDate(data['due_date'])}'),
-                                  trailing: due > 0 &&
-                                          data['status'] != 'voided' &&
-                                          onOperation != null
-                                      ? OutlinedButton.icon(
-                                          onPressed: () =>
-                                              onOperation!('pay', invoice),
-                                          icon: const Icon(
-                                              CupertinoIcons.creditcard,
-                                              size: 18),
-                                          label: const Text('Record payment'))
-                                      : StatusBadge(
+                              final voided =
+                                  ['void', 'voided'].contains(data['status']);
+                              final canRecordPayment =
+                                  due > 0 && !voided && onOperation != null;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading:
+                                          const Icon(CupertinoIcons.doc_text),
+                                      onTap: onOperation == null
+                                          ? null
+                                          : () =>
+                                              onOperation!('invoice', invoice),
+                                      title: Text(voided
+                                          ? 'Invoice voided'
+                                          : 'Balance due: ${Money.format(due, data['currency'] as String? ?? 'AED')}'),
+                                      subtitle: Text(
+                                          'Due ${displayDate(data['due_date'])}'),
+                                      trailing: StatusBadge(
                                           data['status']?.toString() ??
-                                              'unpaid'));
+                                              'unpaid')),
+                                  if (canRecordPayment)
+                                    OutlinedButton.icon(
+                                      onPressed: invoice.syncState == 'synced'
+                                          ? () => onOperation!('pay', invoice)
+                                          : null,
+                                      icon:
+                                          const Icon(CupertinoIcons.creditcard),
+                                      label: const Text('Record payment'),
+                                    ),
+                                ],
+                              );
                             }),
                         ])),
                   if (contact.isNotEmpty)
@@ -614,9 +655,11 @@ class _RecordOperations extends StatelessWidget {
       {required this.record,
       required this.onOperation,
       required this.access,
-      this.hasPaymentHistory = false});
+      this.hasPaymentHistory = false,
+      this.paymentHistoryLoaded = true});
   final GymAccess access;
   final bool hasPaymentHistory;
+  final bool paymentHistoryLoaded;
   final CachedRecord record;
   final void Function(String, CachedRecord) onOperation;
   @override
@@ -628,7 +671,8 @@ class _RecordOperations extends StatelessWidget {
               record: record,
               access: access,
               onAction: onOperation,
-              hasPaymentHistory: hasPaymentHistory));
+              hasPaymentHistory: hasPaymentHistory,
+              paymentHistoryLoaded: paymentHistoryLoaded));
     }
     final data = jsonDecode(record.payload) as Map<String, dynamic>;
     final balance = (data['total_minor'] as int? ?? 0) -

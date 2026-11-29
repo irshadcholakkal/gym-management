@@ -13,10 +13,12 @@ class MembershipActions extends StatelessWidget {
       required this.record,
       required this.access,
       required this.onAction,
-      this.hasPaymentHistory = false});
+      this.hasPaymentHistory = false,
+      this.paymentHistoryLoaded = true});
   final CachedRecord record;
   final GymAccess access;
   final bool hasPaymentHistory;
+  final bool paymentHistoryLoaded;
   final void Function(String, CachedRecord) onAction;
   @override
   Widget build(BuildContext context) {
@@ -69,22 +71,27 @@ class MembershipActions extends StatelessWidget {
                 tooltip: 'More membership options',
                 onSelected: (action) => onAction(action, record),
                 items: [
-                      for (final (action, label, icon) in more)
-                        SearchableOption(
-                            value: action,
-                            label: label,
-                            enabled: action != 'delete' || !hasPaymentHistory,
-                            child: ListTile(
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                                leading: Icon(icon, size: 20),
-                                title: Text(label),
-                                subtitle:
-                                    action == 'delete' && hasPaymentHistory
+                  for (final (action, label, icon) in more)
+                    SearchableOption(
+                        value: action,
+                        label: label,
+                        enabled: action != 'delete' ||
+                            (paymentHistoryLoaded && !hasPaymentHistory),
+                        child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(icon, size: 20),
+                            title: Text(label),
+                            subtitle: action != 'delete'
+                                ? null
+                                : hasPaymentHistory
+                                    ? const Text(
+                                        'Payment history must be retained')
+                                    : !paymentHistoryLoaded
                                         ? const Text(
-                                            'Payment history must be retained')
+                                            'Payment history is unavailable')
                                         : null))
-                    ],
+                ],
                 child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
