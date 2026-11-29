@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/loading_skeleton.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/config.dart';
@@ -203,12 +204,10 @@ class _SignupPageState extends State<SignupPage> {
                             FilledButton(
                               onPressed: _busy ? null : _submit,
                               child: _busy
-                                  ? SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                                  ? const LoadingSkeleton(
+                                      label: 'Creating account',
+                                      child: SkeletonBlock(
+                                          width: 100, height: 18),
                                     )
                                   : Text('Create account'),
                             ),

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:gym_saas/core/database/database.dart';
+import 'package:gym_saas/core/loading_skeleton.dart';
 import 'package:gym_saas/core/sync/workspace_repository.dart';
 import 'package:gym_saas/features/auth/domain/access.dart';
 import 'package:gym_saas/features/reports/data/reports_repository.dart';
@@ -16,6 +19,7 @@ class FakeReports extends ReportsRepository {
   FakeReports(super.client, super.gymId);
   final requests = <(int, int?)>[];
   final ranges = <(DateTime, DateTime)>[];
+  Completer<void>? generation;
   @override
   Future<PeriodReport> generateRange(DateTime start, DateTime end) async {
     ranges.add((start, end));
@@ -33,6 +37,7 @@ class FakeReports extends ReportsRepository {
   @override
   Future<PeriodReport> generate(int year, int? month) async {
     requests.add((year, month));
+    await generation?.future;
     return reportFixture(yearly: month == null);
   }
 }
@@ -77,8 +82,14 @@ void main() {
     await tester.tap(find.descendant(
         of: find.byType(AlertDialog), matching: find.text('February')));
     await tester.pumpAndSettle();
+    source.generation = Completer<void>();
     await tester.tap(find.text('Generate report'));
+    await tester.pump();
+    expect(find.byType(SkeletonRows), findsOneWidget);
+    expect(find.text('Download PDF'), findsNothing);
+    source.generation!.complete();
     await tester.pumpAndSettle();
+    expect(find.byType(SkeletonRows), findsNothing);
     expect(source.requests.single, (2026, 2));
     expect(find.text('Download PDF'), findsOneWidget);
     expect(find.text('Export Excel'), findsOneWidget);

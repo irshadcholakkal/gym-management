@@ -61,8 +61,8 @@ Future<void> showServerOperation(
       date.text = end.toIso8601String().substring(0, 10);
     }
   }
+  var role = GymRole.trainer;
   var method = 'cash',
-      role = 'trainer',
       action =
           initialAction ?? (values['status'] == 'paused' ? 'resume' : 'pause');
   String? member = renewal
@@ -448,33 +448,19 @@ Future<void> showServerOperation(
                           prefixIcon: const Icon(Icons.phone_outlined)),
                     ),
                     SizedBox(height: 14),
-                    SearchableDropdownFormField<String>(
-                      initialValue: role,
-                      decoration: InputDecoration(
-                          labelText: 'Role',
-                          prefixIcon: const Icon(Icons.badge_outlined)),
-                      items: [
-                        for (final r in [
-                          'admin',
-                          'manager',
-                          'trainer',
-                          'receptionist',
-                          'staff',
-                        ])
-                          SearchableOption(
-                            value: r,
-                            label: displayLabel(r),
-                          ),
-                      ],
-                      onChanged: (v) => update(() {
-                        role = v!;
-                        employeeOptions.clear();
-                      }),
+                    EmployeeRoleField(
+                      role: role,
+                      onChanged: busy
+                          ? null
+                          : (value) => update(() {
+                                role = value;
+                                employeeOptions.clear();
+                              }),
                     ),
                   ],
                   if (type == 'invite') ...[
                     SizedBox(height: 12),
-                    EmployeeRoleSummary(role: GymRole.values.byName(role)),
+                    EmployeeRoleSummary(role: role),
                     SizedBox(height: 14),
                     TextFormField(
                         controller: username,
@@ -499,7 +485,7 @@ Future<void> showServerOperation(
                             userId: '',
                             name: '',
                             gymName: '',
-                            role: GymRole.values.byName(role));
+                            role: role);
                         final available = switch (option.key) {
                           'administration' => base.administer,
                           'discounts' => base.canDiscount &&
@@ -593,7 +579,7 @@ Future<void> showServerOperation(
                             'full_name': name.text.trim(),
                             'email': email.text.trim().toLowerCase(),
                             'phone': phone.text.trim(),
-                            'role': role,
+                            'role': role.name,
                             'username': username.text.trim().toLowerCase(),
                             'access_options': jsonEncode(employeeOptions),
                           });

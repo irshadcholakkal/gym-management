@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../core/loading_skeleton.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -180,7 +181,8 @@ class _PayAllInvoicesDialogState extends State<PayAllInvoicesDialog> {
                 Text(
                     memberNameWithId(jsonDecode(widget.member.payload) as Map)),
                 const SizedBox(height: 16),
-                if (loading) const Center(child: CircularProgressIndicator()),
+                if (loading)
+                  const SkeletonRows(label: 'Loading outstanding invoices'),
                 if (!loading && invoices.isEmpty && error == null)
                   const Text('This member has no outstanding invoices.'),
                 for (final invoice in invoices)

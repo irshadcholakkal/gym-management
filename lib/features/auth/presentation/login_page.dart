@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/loading_skeleton.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/config.dart';
@@ -247,12 +248,9 @@ class _LoginPageState extends State<LoginPage> {
                       FilledButton(
                         onPressed: _busy ? null : _submit,
                         child: _busy
-                            ? SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                            ? const LoadingSkeleton(
+                                label: 'Submitting',
+                                child: SkeletonBlock(width: 80, height: 18),
                               )
                             : Text(
                                 recovery

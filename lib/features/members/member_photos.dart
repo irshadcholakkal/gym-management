@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../core/loading_skeleton.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -132,6 +133,10 @@ class MemberPhoto extends StatelessWidget {
       alignment: Alignment.center,
       child: Icon(Icons.person_outline, size: size * .55),
     );
+    final loading = LoadingSkeleton(
+      label: 'Loading profile photo',
+      child: SkeletonBlock(height: size, width: size, radius: 16),
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox(
@@ -141,13 +146,20 @@ class MemberPhoto extends StatelessWidget {
             ? placeholder
             : FutureBuilder<String>(
                 future: photos.url(path!),
-                builder: (context, snapshot) => snapshot.hasData
-                    ? Image.network(
-                        snapshot.data!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, error, stack) => placeholder,
-                      )
-                    : placeholder,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
+                    return loading;
+                  }
+                  if (!snapshot.hasData) return placeholder;
+                  return Image.network(
+                    snapshot.data!,
+                    fit: BoxFit.cover,
+                    frameBuilder: (_, child, frame, synchronouslyLoaded) =>
+                        synchronouslyLoaded || frame != null ? child : loading,
+                    errorBuilder: (_, error, stack) => placeholder,
+                  );
+                },
               ),
       ),
     );
@@ -240,10 +252,9 @@ class _MemberPhotoEditorState extends State<MemberPhotoEditor> {
                   OutlinedButton.icon(
                     onPressed: busy ? null : () => choose(member),
                     icon: busy
-                        ? SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                        ? const LoadingSkeleton(
+                            label: 'Updating profile photo',
+                            child: SkeletonBlock(width: 18, height: 18),
                           )
                         : Icon(Icons.add_a_photo_outlined),
                     label: Text(

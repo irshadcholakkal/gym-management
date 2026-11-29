@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import '../../core/loading_skeleton.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -117,7 +118,7 @@ class _PlanChangeDialogState extends State<PlanChangeDialog> {
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Text('Current plan: ${(current['package_snapshot'] as Map?)?['name']??'Membership'}'),
           const SizedBox(height:16),
-          if(loading)const Center(child:CircularProgressIndicator())
+          if(loading)const SkeletonRows(count: 2, rowHeight: 54, label: 'Loading plans')
           else if(attempted)Text('New plan: ${q?['new_plan_name']??package}')
           else SearchableDropdownFormField<String>(initialValue:package,decoration:const InputDecoration(labelText:'New plan'),
             items:[for(final plan in choices)SearchableOption(value:plan.id,label: (jsonDecode(plan.payload) as Map)['name'] as String)],
@@ -129,7 +130,7 @@ class _PlanChangeDialogState extends State<PlanChangeDialog> {
             onChanged:attempted||loading?null:(value){policy=value!;unawaited(review());}),
           const SizedBox(height:12),
           if(policy=='next_renewal')const Text('The current plan stays until it ends. A scheduled membership and invoice will be created, using any available member credit.'),
-          if(quoting)const Center(child:CircularProgressIndicator()),
+          if(quoting)const SkeletonRows(count: 1, rowHeight: 104, label: 'Calculating plan change'),
           if(q!=null&&policy=='immediate')Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               Text('${q['old_plan_name']} → ${q['new_plan_name']}',style:Theme.of(context).textTheme.titleMedium),

@@ -26,6 +26,7 @@ import '../features/members/member_identity.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
+import 'loading_skeleton.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -563,10 +564,9 @@ class WorkspaceSyncAction extends StatelessWidget {
                 isLabelVisible: pending > 0 || status.error != null,
                 label: Text(status.error != null ? '!' : '$pending'),
                 child: status.running
-                    ? SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const LoadingSkeleton(
+                        label: 'Syncing workspace',
+                        child: SkeletonBlock(width: 22, height: 22))
                     : Icon(
                         status.error != null
                             ? Icons.cloud_off_outlined
@@ -654,7 +654,10 @@ class Dashboard extends StatelessWidget {
             'Local storage is unavailable. Enable browser storage and reload.',
           );
         }
-        final all = snapshot.data ?? [];
+        if (!snapshot.hasData) {
+          return DashboardSkeleton(showFinances: repo.access.finances);
+        }
+        final all = snapshot.data!;
         final members = all.where((r) => r.kind == 'members').toList();
         final subscriptions = all
             .where((r) => r.kind == 'subscriptions')
@@ -1252,7 +1255,9 @@ class _RecordDirectoryState extends State<RecordDirectory> {
                   );
                 }
                 if (!snapshot.hasData) {
-                  return Center(child: CircularProgressIndicator());
+                  return const SingleChildScrollView(
+                    child: SkeletonRows(count: 6, label: 'Loading records'),
+                  );
                 }
                 final index = snapshot.data!;
                 final labels = index.labels;
@@ -2006,6 +2011,12 @@ class SyncCenter extends StatelessWidget {
     return StreamBuilder<List<SyncOperation>>(
       stream: repo.watchOutbox(),
       builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const SingleChildScrollView(
+            child: SkeletonRows(label: 'Loading sync activity'),
+          );
+        }
         final ops = snapshot.data ?? [];
         if (ops.isEmpty) {
           return Card(

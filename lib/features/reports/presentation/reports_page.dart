@@ -1,6 +1,7 @@
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../../core/loading_skeleton.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -233,9 +234,15 @@ class _ReportsPageState extends State<ReportsPage> {
                     label: const Text('Generate report')),
               ])),
       if (busy)
-        const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: LinearProgressIndicator()),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: current == null
+              ? const SkeletonRows(
+                  count: 3, rowHeight: 72, label: 'Generating report')
+              : const LoadingSkeleton(
+                  label: 'Exporting report',
+                  child: SkeletonBlock(height: 6)),
+        ),
       if (error != null)
         Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),

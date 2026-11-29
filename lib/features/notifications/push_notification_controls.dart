@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../core/loading_skeleton.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/sync/workspace_repository.dart';
@@ -133,6 +134,23 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
 
   @override
   Widget build(BuildContext context) {
+    if (loading) {
+      return LoadingSkeleton(
+        label: 'Checking push notifications',
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            const SkeletonBlock(width: 148, height: 40),
+            if (widget.showTest) ...[
+              const SkeletonBlock(width: 140, height: 40),
+              const SkeletonBlock(width: 150, height: 40),
+            ],
+            const SkeletonBlock(width: 40, height: 40),
+          ],
+        ),
+      );
+    }
     final enabled = availability == PushAvailability.enabled;
     return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -151,8 +169,7 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
                       backgroundColor: Color(0xFFE9F6F1))
                 else
                   OutlinedButton.icon(
-                      onPressed: loading ||
-                              busy ||
+                      onPressed: busy ||
                               availability == PushAvailability.blocked ||
                               availability == PushAvailability.unavailable
                           ? null
@@ -160,9 +177,7 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
                       icon: Icon(availability == PushAvailability.blocked
                           ? Icons.notifications_off_outlined
                           : Icons.notifications_active_outlined),
-                      label: Text(loading
-                          ? 'Checking push...'
-                          : busy
+                      label: Text(busy
                               ? 'Enabling...'
                               : availability == PushAvailability.blocked
                                   ? 'Push blocked'
@@ -180,8 +195,7 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
                           : 'Test notification')),
                 if (widget.showTest)
                   TextButton.icon(
-                    onPressed: loading ||
-                            busy ||
+                    onPressed: busy ||
                             availability == PushAvailability.blocked ||
                             availability == PushAvailability.unavailable
                         ? null

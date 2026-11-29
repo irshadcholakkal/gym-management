@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'loading_skeleton.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -117,8 +118,7 @@ class _GymProAppState extends State<GymProApp> with WidgetsBindingObserver {
         GoRoute(path: '/setup', builder: (_, _) => const SetupPage()),
         GoRoute(
           path: '/loading',
-          builder: (_, _) =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          builder: (_, _) => const SessionLoadingScreen(),
         ),
         GoRoute(
           path: '/login',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/loading_skeleton.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme.dart';
@@ -123,11 +124,9 @@ class _GymSetupPageState extends State<GymSetupPage> {
                         FilledButton(
                           onPressed: _busy ? null : _create,
                           child: _busy
-                              ? SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
+                              ? const LoadingSkeleton(
+                                  label: 'Creating gym workspace',
+                                  child: SkeletonBlock(width: 150, height: 18),
                                 )
                               : Text('Create gym workspace'),
                         ),

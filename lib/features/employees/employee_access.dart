@@ -17,6 +17,37 @@ const employeeOptionLabels = {
   'administration': 'Manage employees and workspace settings',
 };
 
+class EmployeeRoleField extends StatelessWidget {
+  const EmployeeRoleField({
+    super.key,
+    required this.role,
+    required this.onChanged,
+  });
+
+  final GymRole role;
+  final ValueChanged<GymRole>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => SearchableDropdownFormField<GymRole>(
+        initialValue: role,
+        decoration: const InputDecoration(
+            labelText: 'Role', prefixIcon: Icon(Icons.badge_outlined)),
+        items: [
+          for (final option in GymRole.values)
+            if (option != GymRole.owner)
+              SearchableOption(
+                value: option,
+                label: option.name[0].toUpperCase() + option.name.substring(1),
+              ),
+        ],
+        onChanged: onChanged == null
+            ? null
+            : (value) {
+                if (value != null && value != role) onChanged!(value);
+              },
+      );
+}
+
 class EmployeeRoleSummary extends StatelessWidget {
   const EmployeeRoleSummary({super.key, required this.role});
   final GymRole role;
@@ -104,23 +135,12 @@ Future<void> showEmployeeAccess(
                                 : 'Start with a letter; do not use the emp- prefix';
                           }),
                       const SizedBox(height: 16),
-                      SearchableDropdownFormField<GymRole>(
-                          initialValue: role,
-                          decoration: const InputDecoration(
-                              labelText: 'Role',
-                              prefixIcon: Icon(Icons.badge_outlined)),
-                          items: [
-                            for (final value in GymRole.values
-                                .where((value) => value != GymRole.owner))
-                              SearchableOption(
-                                  value: value,
-                                  label: value.name[0].toUpperCase() +
-                                      value.name.substring(1))
-                          ],
+                      EmployeeRoleField(
+                          role: role,
                           onChanged: busy
                               ? null
                               : (value) => update(() {
-                                    role = value!;
+                                    role = value;
                                     options.clear();
                                   })),
                       const SizedBox(height: 12),

@@ -4,12 +4,47 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app.dart';
 import 'core/config.dart';
+import 'core/loading_skeleton.dart';
+import 'core/theme.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/auth/data/auth_callback.dart';
 import 'features/auth/data/auth_callback_location.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (AppConfig.configured) {
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      initialRoute: '/',
+      theme: GymTheme.light,
+      darkTheme: GymTheme.dark,
+      home: const SessionLoadingScreen(),
+    ));
+  }
+  try {
+    runApp(await _initializeApp());
+  } catch (error, stack) {
+    FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stack));
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      initialRoute: '/',
+      theme: GymTheme.light,
+      darkTheme: GymTheme.dark,
+      home: const Scaffold(
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+                'Unable to start the app. Close and reopen it to try again.'),
+          ),
+        ),
+      ),
+    ));
+  }
+}
+
+Future<GymProApp> _initializeApp() async {
   SupabaseAuthRepository? repository;
   String? loginMessage;
   AuthCallback? passwordSetupCallback;
@@ -48,10 +83,10 @@ Future<void> main() async {
       await repository.restoreBackupSession();
     }
   }
-  runApp(GymProApp(
+  return GymProApp(
     client: AppConfig.configured ? Supabase.instance.client : null,
     repository: repository,
     loginMessage: loginMessage,
     passwordSetupCallback: passwordSetupCallback,
-  ));
+  );
 }

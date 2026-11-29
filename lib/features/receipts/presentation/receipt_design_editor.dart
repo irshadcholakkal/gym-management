@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/loading_skeleton.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/sync/workspace_repository.dart';
@@ -182,7 +183,22 @@ class _ReceiptDesignEditorState extends State<ReceiptDesignEditor> {
       child: Scaffold(
           appBar: AppBar(title: Text('$name HTML design')),
           body: loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const SafeArea(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(16),
+                    child: LoadingSkeleton(
+                      label: 'Loading document design',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SkeletonBlock(width: 260, height: 44),
+                          SizedBox(height: 16),
+                          SkeletonBlock(height: 360, radius: 12),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
               : SafeArea(
                   child: Padding(
                       padding: const EdgeInsets.all(16),

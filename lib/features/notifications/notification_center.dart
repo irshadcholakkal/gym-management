@@ -2,6 +2,7 @@ import '../../core/navigation.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../core/loading_skeleton.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/database/database.dart';
@@ -185,7 +186,10 @@ class _NotificationCenterState extends State<NotificationCenter> {
                 );
               }
               if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return const SingleChildScrollView(
+                  child: SkeletonRows(
+                      count: 5, rowHeight: 84, label: 'Loading notifications'),
+                );
               }
               final labels = RecordLabels(snapshot.data!);
               // Lookups reuse the decoded payloads; decoding inside the sort
