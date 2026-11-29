@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import '../../core/loading_skeleton.dart';
+import '../../core/error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/database/database.dart';
@@ -33,6 +34,14 @@ class _NotificationBellState extends State<NotificationBell> {
     return StreamBuilder<List<CachedRecord>>(
       stream: repo.watch('notifications'),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return IconButton(
+            tooltip: 'Unable to load notifications. Open the notification center.',
+            onPressed: () => context.navigateTo('/notifications'),
+            icon: Icon(Icons.notifications_off_outlined,
+                color: Theme.of(context).colorScheme.error),
+          );
+        }
         // Decode every payload once per emission; the bell rebuilds often.
         final decoded = (snapshot.data ?? [])
             .where((r) => r.kind == 'notifications')
@@ -179,10 +188,9 @@ class _NotificationCenterState extends State<NotificationCenter> {
             stream: notificationRecords(repo),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return const Center(
-                  child: Text(
-                    'Unable to load notifications. Refresh to try again.',
-                  ),
+                return const SingleChildScrollView(
+                  child: ErrorMessage(
+                      'Unable to load notifications. Refresh to try again.'),
                 );
               }
               if (!snapshot.hasData) {

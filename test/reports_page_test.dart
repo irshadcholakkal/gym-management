@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:gym_saas/core/database/database.dart';
+import 'package:gym_saas/core/error_message.dart';
 import 'package:gym_saas/core/loading_skeleton.dart';
 import 'package:gym_saas/core/sync/workspace_repository.dart';
 import 'package:gym_saas/features/auth/domain/access.dart';
@@ -122,6 +123,18 @@ void main() {
     expect(source.ranges.single.$2.day, 18);
     expect(find.text('Download PDF'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Yearly'));
+    await tester.pumpAndSettle();
+    source.generation = Completer<void>();
+    await tester.tap(find.text('Generate report'));
+    await tester.pump();
+    expect(find.byType(SkeletonRows), findsOneWidget);
+    source.generation!.completeError(StateError('Test report failure'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SkeletonRows), findsNothing);
+    expect(find.byType(ErrorMessage), findsOneWidget);
+    expect(
+        find.textContaining('Unable to generate this report'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

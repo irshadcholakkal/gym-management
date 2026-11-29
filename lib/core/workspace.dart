@@ -12,6 +12,7 @@ import '../features/receipts/domain/invoice_html.dart';
 import '../features/receipts/data/invoice_document_repository.dart';
 import '../features/employees/employee_access.dart';
 import '../features/install/install_app_card.dart';
+import '../features/backup/gym_backup_card.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -27,6 +28,7 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'loading_skeleton.dart';
+import 'error_message.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -548,30 +550,43 @@ class WorkspaceSyncAction extends StatelessWidget {
           stream: repository.watchOutbox(),
           builder: (context, snapshot) {
             final pending = snapshot.data?.length ?? 0;
-            final message = status.error ??
+            final error = status.error ??
+                (snapshot.hasError
+                    ? 'Unable to load local sync activity.'
+                    : null);
+            final message = error ??
                 (status.running
-                    ? 'Synchronizing workspace?'
-                    : pending > 0
-                        ? '$pending changes awaiting confirmation'
-                        : 'Workspace synchronized');
+                    ? 'Synchronizing workspace…'
+                    : !snapshot.hasData
+                        ? 'Loading sync activity…'
+                        : pending > 0
+                            ? '$pending changes awaiting confirmation'
+                            : 'Workspace synchronized');
             return SearchablePopupButton<String>(
               tooltip: 'Sync workspace',
-              onSelected: (value) {
-                if (value == 'sync') unawaited(sync.sync());
+              onSelected: (value) async {
+                if (value == 'sync') {
+                  await sync.sync();
+                  final failure = sync.state.error;
+                  if (failure != null && context.mounted) {
+                    showErrorMessage(context, failure);
+                  }
+                  return;
+                }
                 if (value == 'center') context.navigateTo('/sync');
               },
               icon: Badge(
-                isLabelVisible: pending > 0 || status.error != null,
-                label: Text(status.error != null ? '!' : '$pending'),
+                isLabelVisible: pending > 0 || error != null,
+                label: Text(error != null ? '!' : '$pending'),
                 child: status.running
                     ? const LoadingSkeleton(
                         label: 'Syncing workspace',
                         child: SkeletonBlock(width: 22, height: 22))
                     : Icon(
-                        status.error != null
+                        error != null
                             ? Icons.cloud_off_outlined
                             : Icons.cloud_done_outlined,
-                        color: status.error != null
+                        color: error != null
                             ? Theme.of(context).colorScheme.error
                             : Theme.of(context).colorScheme.primary),
               ),
@@ -650,7 +665,7 @@ class Dashboard extends StatelessWidget {
       ]),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Text(
+          return const ErrorMessage(
             'Local storage is unavailable. Enable browser storage and reload.',
           );
         }
@@ -1250,7 +1265,7 @@ class _RecordDirectoryState extends State<RecordDirectory> {
               ]),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Text(
+                  return const ErrorMessage(
                     'Unable to open local storage. Check browser storage permissions.',
                   );
                 }
@@ -2008,9 +2023,36 @@ class SyncCenter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = context.read<WorkspaceRepository>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BlocSelector<SyncEngine, SyncStatus, String?>(
+          selector: (status) => status.error,
+          builder: (context, error) => error == null
+              ? const SizedBox.shrink()
+              : ErrorMessage(error),
+        ),
+        Expanded(child: _SyncActivity(repo: repo)),
+      ],
+    );
+  }
+}
+
+class _SyncActivity extends StatelessWidget {
+  const _SyncActivity({required this.repo});
+
+  final WorkspaceRepository repo;
+
+  @override
+  Widget build(BuildContext context) {
     return StreamBuilder<List<SyncOperation>>(
       stream: repo.watchOutbox(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const ErrorMessage(
+            'Unable to load sync activity. Check local storage and reload.',
+          );
+        }
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
           return const SingleChildScrollView(
@@ -2019,11 +2061,14 @@ class SyncCenter extends StatelessWidget {
         }
         final ops = snapshot.data ?? [];
         if (ops.isEmpty) {
-          return Card(
-            child: EmptyPanel(
-              icon: Icons.cloud_done_outlined,
-              title: 'All caught up',
-              message: 'There are no unconfirmed changes on this device.',
+          return Align(
+            alignment: Alignment.topCenter,
+            child: Card(
+              child: EmptyPanel(
+                icon: Icons.cloud_done_outlined,
+                title: 'All caught up',
+                message: 'There are no unconfirmed changes on this device.',
+              ),
             ),
           );
         }
@@ -2119,35 +2164,51 @@ class SyncCenter extends StatelessWidget {
                                   ),
                                 );
                                 if (discard != true) return;
-                                await repo.db.transaction(() async {
-                                  await (repo.db.delete(repo.db.syncOperations)
-                                        ..where(
-                                          (o) =>
-                                              o.id.equals(op.id) &
-                                              o.scope.equals(repo.scope),
-                                        ))
-                                      .go();
-                                  await (repo.db.delete(repo.db.cachedRecords)
-                                        ..where(
-                                          (r) =>
-                                              r.scope.equals(repo.scope) &
-                                              r.id.equals(op.recordId) &
-                                              r.kind.equals(op.kind),
-                                        ))
-                                      .go();
-                                  await (repo.db.delete(
-                                    repo.db.syncCheckpoints,
-                                  )..where((c) => c.scope.equals(repo.scope)))
-                                      .go();
-                                });
-                                if (context.mounted) {
-                                  await context.read<SyncEngine>().sync();
+                                try {
+                                  await repo.db.transaction(() async {
+                                    await (repo.db.delete(repo.db.syncOperations)
+                                          ..where(
+                                            (o) =>
+                                                o.id.equals(op.id) &
+                                                o.scope.equals(repo.scope),
+                                          ))
+                                        .go();
+                                    await (repo.db.delete(repo.db.cachedRecords)
+                                          ..where(
+                                            (r) =>
+                                                r.scope.equals(repo.scope) &
+                                                r.id.equals(op.recordId) &
+                                                r.kind.equals(op.kind),
+                                          ))
+                                        .go();
+                                    await (repo.db.delete(repo.db.syncCheckpoints)
+                                          ..where(
+                                              (c) => c.scope.equals(repo.scope)))
+                                        .go();
+                                  });
+                                  if (context.mounted) {
+                                    await context.read<SyncEngine>().sync();
+                                  }
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    showErrorMessage(context,
+                                        'Unable to resolve this change. Check local storage and try again.');
+                                  }
                                 }
                               },
                               child: Text('Resolve'),
                             )
                           : TextButton(
-                              onPressed: () => repo.retry(op.id),
+                              onPressed: () async {
+                                try {
+                                  await repo.retry(op.id);
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    showErrorMessage(context,
+                                        'Unable to retry this change. Check local storage and try again.');
+                                  }
+                                }
+                              },
                               child: Text('Retry'),
                             ),
                 ),
@@ -2166,6 +2227,10 @@ class SettingsPanel extends StatelessWidget {
     final access = context.read<WorkspaceRepository>().access;
     return ListView(
       children: [
+        if (access.role == GymRole.owner) ...[
+          const GymBackupCard(),
+          const SizedBox(height: 16),
+        ],
         const ReceiptDesignCard(invoice: true),
         const SizedBox(height: 16),
         ReceiptDesignCard(),

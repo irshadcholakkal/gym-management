@@ -3,6 +3,7 @@ import '../../../core/loading_skeleton.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme.dart';
+import '../../../core/error_message.dart';
 import '../data/auth_repository.dart';
 
 class GymSetupPage extends StatefulWidget {
@@ -51,13 +52,17 @@ class _GymSetupPageState extends State<GymSetupPage> {
     }
   }
 
-  Future<void> _retry() async {
+  Future<void> _runAccessAction(
+      Future<void> Function() action, String failureMessage) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await widget.onComplete();
+      await action();
+    } catch (_) {
+      if (mounted) setState(() => _error = failureMessage);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -114,12 +119,7 @@ class _GymSetupPageState extends State<GymSetupPage> {
                         if (_error != null)
                           Padding(
                             padding: EdgeInsets.only(bottom: 16),
-                            child: Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
+                                child: ErrorMessage(_error!),
                           ),
                         FilledButton(
                           onPressed: _busy ? null : _create,
@@ -142,11 +142,17 @@ class _GymSetupPageState extends State<GymSetupPage> {
                                   .onSurfaceVariant),
                         ),
                         TextButton(
-                          onPressed: _busy ? null : _retry,
+                          onPressed: _busy
+                              ? null
+                              : () => _runAccessAction(widget.onComplete,
+                                  'Unable to check invitation access. Try again.'),
                           child: Text('Check invitation access'),
                         ),
                         TextButton(
-                          onPressed: _busy ? null : widget.onSignOut,
+                          onPressed: _busy
+                              ? null
+                              : () => _runAccessAction(widget.onSignOut,
+                                  'Unable to sign out. Try again.'),
                           child: Text('Sign out'),
                         ),
                       ],

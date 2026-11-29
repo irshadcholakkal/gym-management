@@ -137,6 +137,17 @@ class MemberPhoto extends StatelessWidget {
       label: 'Loading profile photo',
       child: SkeletonBlock(height: size, width: size, radius: 16),
     );
+    final failed = Tooltip(
+      message: 'Unable to load profile photo',
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.errorContainer,
+        child: Center(
+          child: Icon(Icons.broken_image_outlined,
+              size: size * .55,
+              color: Theme.of(context).colorScheme.onErrorContainer),
+        ),
+      ),
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox(
@@ -151,13 +162,14 @@ class MemberPhoto extends StatelessWidget {
                       !snapshot.hasData) {
                     return loading;
                   }
+                  if (snapshot.hasError) return failed;
                   if (!snapshot.hasData) return placeholder;
                   return Image.network(
                     snapshot.data!,
                     fit: BoxFit.cover,
                     frameBuilder: (_, child, frame, synchronouslyLoaded) =>
                         synchronouslyLoaded || frame != null ? child : loading,
-                    errorBuilder: (_, error, stack) => placeholder,
+                    errorBuilder: (_, error, stack) => failed,
                   );
                 },
               ),

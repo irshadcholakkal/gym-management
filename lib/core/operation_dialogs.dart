@@ -18,6 +18,7 @@ import 'database/database.dart';
 import 'sync/sync_engine.dart';
 import 'sync/workspace_repository.dart';
 import 'operation_error.dart';
+import 'error_message.dart';
 import 'record_labels.dart';
 import '../features/members/member_identity.dart';
 import 'calendar_clock_field.dart';
@@ -38,6 +39,29 @@ Future<void> showServerOperation(
   final renewal = type == 'subscribe' && record?.kind == 'subscriptions';
   final operation =
       Uuid().v4(); // Retained across uncertain retries in this dialog.
+  List<CachedRecord> members = [];
+  List<CachedRecord> packages = [];
+  Future<List<CachedRecord>> loadSynced(String kind) =>
+      (repo.db.select(repo.db.cachedRecords)
+            ..where((r) =>
+                r.scope.equals(repo.scope) &
+                r.kind.equals(kind) &
+                r.syncState.equals('synced')))
+          .get();
+
+  try {
+    if (type != 'invite') members = await loadSynced('members');
+    if (type == 'subscribe') {
+      packages = await loadSynced('membership_packages');
+    }
+  } catch (_) {
+    if (context.mounted) {
+      showErrorMessage(context,
+          'Unable to load the records for this form. Check local storage and try again.');
+    }
+    return;
+  }
+  if (!context.mounted) return;
   final form = GlobalKey<FormState>();
   final date = TextEditingController(
     text: DateTime.now()
@@ -73,23 +97,6 @@ Future<void> showServerOperation(
       package = renewal ? values['package_id'] as String? : null,
       error;
   var busy = false, attempted = false;
-  final members = await (repo.db.select(repo.db.cachedRecords)
-        ..where(
-          (r) =>
-              r.scope.equals(repo.scope) &
-              r.kind.equals('members') &
-              r.syncState.equals('synced'),
-        ))
-      .get();
-  final packages = await (repo.db.select(repo.db.cachedRecords)
-        ..where(
-          (r) =>
-              r.scope.equals(repo.scope) &
-              r.kind.equals('membership_packages') &
-              r.syncState.equals('synced'),
-        ))
-      .get();
-  if (!context.mounted) return;
   final associatedMember = members
       .where((r) =>
           r.id ==

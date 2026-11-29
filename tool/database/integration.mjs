@@ -445,5 +445,32 @@ await check('Monthly and yearly reports use gym-local dates, include full result
   await login(b);await assert.rejects(()=>rpc('get_period_report',[gym,2026,null]),e=>e.code==='42501');
   await login(a);
 });
+await check('Gym backups contain only the owner’s gym and referenced media', async () => {
+  const admin = randomUUID();
+  const photo = `${gymA}/${member}/${a}/photo.jpg`;
+  await db.exec('reset role');
+  await db.query('insert into auth.users(id) values($1)', [admin]);
+  await db.query("insert into public.gym_users(gym_id,user_id,role) values($1,$2,'admin')", [gymA, admin]);
+  await db.query('update public.members set profile_image=$1 where id=$2', [photo, member]);
+  await login(a);
+  const backup = await rpc('get_gym_backup', [gymA]);
+  const snapshot = JSON.parse(backup.snapshot);
+  assert.equal(backup.gym_id, gymA);
+  assert.equal(snapshot.gym.id, gymA);
+  assert.equal(snapshot.format_version, 1);
+  assert.ok(snapshot.tables.members.some(row => row.id === member));
+  assert.ok(snapshot.tables.payments.length > 0);
+  assert.ok(Object.values(snapshot.tables).flat().every(row => row.gym_id === gymA));
+  assert.equal(snapshot.tables.push_subscriptions, undefined);
+  assert.deepEqual(backup.files, [{bucket: 'member-photos', path: photo}]);
+  assert.deepEqual(snapshot.files, backup.files);
+  await assert.rejects(() => rpc('get_gym_backup', [gymB]), e => e.code === '42501');
+  for (const user of [admin, trainer, b]) {
+    await login(user);
+    await assert.rejects(() => rpc('get_gym_backup', [gymA]), e => e.code === '42501');
+  }
+  await db.exec('reset role; set role anon');
+  await assert.rejects(() => rpc('get_gym_backup', [gymA]), e => e.code === '42501');
+});
 console.log(`${passed} database integration checks passed. Hosted Auth, Realtime and Storage were stubbed.`);
 await db.close();

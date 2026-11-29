@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import '../../core/loading_skeleton.dart';
+import '../../core/error_message.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,7 +20,15 @@ Future<void> showPlanChange(BuildContext context,CachedRecord subscription) asyn
   final repo=context.read<WorkspaceRepository>();
   if(!repo.access.finances)return;
   final operations=context.read<OperationsRepository>(),sync=context.read<SyncEngine>();
-  final plans=await repo.watch('membership_packages').first;
+  final List<CachedRecord> plans;
+  try {
+    plans = await repo.watch('membership_packages').first;
+  } catch (_) {
+    if (context.mounted) {
+      showErrorMessage(context, 'Unable to load membership plans. Check local storage and try again.');
+    }
+    return;
+  }
   if(!context.mounted)return;
   final result=await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,
     builder:(_)=>PlanChangeDialog(subscription:subscription,plans:plans,operations:operations,scope:repo.scope));

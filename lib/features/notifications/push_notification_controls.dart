@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/loading_skeleton.dart';
+import '../../core/error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/sync/workspace_repository.dart';
@@ -22,7 +23,7 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
   DevicePushController? controller;
   PushAvailability availability = PushAvailability.unknown;
   bool loading = true, busy = false;
-  String? message;
+  String? message, statusError;
   int generation = 0;
   @override
   void initState() {
@@ -64,6 +65,7 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
         setState(() {
           availability = status;
           loading = false;
+          statusError = null;
         });
       }
     } catch (_) {
@@ -71,6 +73,8 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
         setState(() {
           availability = PushAvailability.unknown;
           loading = false;
+          statusError =
+              'Unable to check push notification status. Use Refresh to try again.';
         });
       }
     }
@@ -222,6 +226,7 @@ class _PushNotificationControlsState extends State<PushNotificationControls>
           if (message != null)
             Padding(
                 padding: const EdgeInsets.only(top: 8), child: Text(message!)),
+          if (statusError != null) ErrorMessage(statusError!),
         ]);
   }
 }

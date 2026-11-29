@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app.dart';
 import 'core/config.dart';
+import 'core/error_message.dart';
 import 'core/loading_skeleton.dart';
 import 'core/theme.dart';
 import 'features/auth/data/auth_repository.dart';
@@ -35,7 +36,7 @@ Future<void> main() async {
         body: Center(
           child: Padding(
             padding: EdgeInsets.all(24),
-            child: Text(
+            child: ErrorMessage(
                 'Unable to start the app. Close and reopen it to try again.'),
           ),
         ),

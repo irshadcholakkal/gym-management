@@ -2,6 +2,7 @@ import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../core/loading_skeleton.dart';
+import '../../../core/error_message.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -246,8 +247,7 @@ class _ReportsPageState extends State<ReportsPage> {
       if (error != null)
         Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+            child: ErrorMessage(error!)),
       if (current != null) ...[
         const SizedBox(height: 20),
         Text('${current.gym} · ${current.label}',

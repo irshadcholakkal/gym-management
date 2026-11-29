@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_saas/core/database/database.dart';
+import 'package:gym_saas/core/loading_skeleton.dart';
+import 'package:gym_saas/core/sync/sync_engine.dart';
 import 'package:gym_saas/core/sync/workspace_repository.dart';
 import 'package:gym_saas/core/theme.dart';
 import 'package:gym_saas/core/workspace.dart';
@@ -13,6 +15,15 @@ import 'package:gym_saas/features/auth/data/auth_repository.dart';
 import 'package:gym_saas/features/auth/domain/access.dart';
 import 'package:gym_saas/features/auth/presentation/session_cubit.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _OutboxRepository extends WorkspaceRepository {
+  _OutboxRepository(super.db, super.access, this.outbox);
+
+  final Stream<List<SyncOperation>> outbox;
+
+  @override
+  Stream<List<SyncOperation>> watchOutbox() => outbox;
+}
 
 class AccessRepository implements AuthRepository {
   Map<String, bool> options = {};
@@ -40,6 +51,50 @@ class AccessRepository implements AuthRepository {
 }
 
 void main() {
+  testWidgets('Sync Center shows a message when local activity fails',
+      (tester) async {
+    final outbox = StreamController<List<SyncOperation>>();
+    final db = GymDatabase.forTesting(NativeDatabase.memory());
+    final client = (await tester.runAsync(() async => SupabaseClient(
+        'https://example.test', 'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false))))!;
+    final repo = _OutboxRepository(
+      db,
+      const GymAccess(
+          gymId: 'gym',
+          userId: 'user',
+          name: 'Admin',
+          gymName: 'Gym',
+          role: GymRole.admin),
+      outbox.stream,
+    );
+    final sync = SyncEngine(repo, client, autoStart: false);
+    addTearDown(() => tester.runAsync(() async {
+          await outbox.close();
+          await sync.close();
+          await client.dispose();
+          await db.close();
+        }));
+
+    await tester.pumpWidget(RepositoryProvider<WorkspaceRepository>.value(
+      value: repo,
+      child: BlocProvider.value(
+        value: sync,
+        child: const MaterialApp(home: Scaffold(body: SyncCenter())),
+      ),
+    ));
+    expect(find.byType(SkeletonRows), findsOneWidget);
+    outbox.addError(StateError('Unavailable storage'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unable to load sync activity'), findsOneWidget);
+    expect(find.text('All caught up'), findsNothing);
+    expect(find.byType(SkeletonRows), findsNothing);
+    outbox.add([]);
+    await tester.pumpAndSettle();
+    expect(find.text('All caught up'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test(
       'Unchanged access checks do not refresh the router; permission changes still emit',
       () async {

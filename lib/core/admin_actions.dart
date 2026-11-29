@@ -12,6 +12,7 @@ import 'database/database.dart';
 import 'sync/sync_engine.dart';
 import 'sync/workspace_repository.dart';
 import 'operation_error.dart';
+import 'error_message.dart';
 
 Future<void> showAdjustment(
   BuildContext context,
@@ -27,14 +28,24 @@ Future<void> showAdjustment(
   final operation = const Uuid().v4();
   String? package, error;
   var policy = 'next_renewal', busy = false, attempted = false;
-  final packages = await (repo.db.select(repo.db.cachedRecords)
-        ..where(
-          (r) =>
-              r.scope.equals(repo.scope) &
-              r.kind.equals('membership_packages') &
-              r.syncState.equals('synced'),
-        ))
-      .get();
+  final List<CachedRecord> packages;
+  try {
+    packages = await (repo.db.select(repo.db.cachedRecords)
+          ..where(
+            (r) =>
+                r.scope.equals(repo.scope) &
+                r.kind.equals('membership_packages') &
+                r.syncState.equals('synced'),
+          ))
+        .get();
+  } catch (_) {
+    reason.dispose();
+    if (context.mounted) {
+      showErrorMessage(context,
+          'Unable to load the records for this form. Check local storage and try again.');
+    }
+    return;
+  }
   if (!context.mounted) {
     reason.dispose();
     return;

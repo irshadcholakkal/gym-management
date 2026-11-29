@@ -22,6 +22,8 @@ Running without configuration displays an actionable setup page. It does not byp
 
 ## Supabase setup
 
+Gym owners can use **Settings → Download backup** to save a ZIP of their gym's synced records and referenced gym photos. Apply `202611080005_gym_backup.sql` before deploying the web build. Take the export each month and keep the ZIP in private, encrypted storage. This download is a gym data export. Keep separate Supabase project backups for disaster recovery, including Auth accounts and Storage objects.
+
 Hosted email redirects are maintained separately in [deploy/production](deploy/production/README.md). Use that scoped configuration for production Auth URLs; the root Supabase configuration intentionally retains localhost for local development.
 
 1. Install the Supabase CLI and Docker for local hosted-service testing, or link a development Supabase project.

@@ -5,6 +5,7 @@ import '../features/auth/domain/access.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'error_message.dart';
 import '../features/members/member_photos.dart';
 import '../features/members/member_identity.dart';
 import '../features/receipts/domain/invoice_html.dart';
@@ -287,7 +288,7 @@ class RecordDetails extends StatelessWidget {
                   if (snapshot.hasError)
                     const Padding(
                         padding: EdgeInsets.only(bottom: 16),
-                        child: Text(
+                        child: ErrorMessage(
                             'Live updates are unavailable. Showing the last available details.')),
                   Card(
                       child: Padding(
