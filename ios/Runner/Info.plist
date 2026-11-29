@@ -4,6 +4,8 @@
 <dict>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Select a member profile photo for your gym.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a member profile photo for your gym.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

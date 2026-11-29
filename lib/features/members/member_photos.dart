@@ -12,11 +12,69 @@ import '../../core/database/database.dart';
 import '../../core/sync/workspace_repository.dart';
 import 'photo_compression.dart';
 
+Future<Uint8List?> pickMemberPhoto(ImageSource source) async {
+  final file = await ImagePicker().pickImage(
+    source: source,
+    maxWidth: 1024,
+    maxHeight: 1024,
+    imageQuality: 90,
+    requestFullMetadata: false,
+  );
+  if (file == null) return null;
+  if (await file.length() > 12 * 1024 * 1024) {
+    throw const FormatException('Choose a photo smaller than 12 MB.');
+  }
+  return compute(compressMemberPhoto, await file.readAsBytes());
+}
+
+class MemberPhotoSourceButtons extends StatelessWidget {
+  const MemberPhotoSourceButtons({super.key, required this.onChoose});
+
+  final ValueChanged<ImageSource>? onChoose;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          if (kIsWeb ||
+              defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS)
+            OutlinedButton.icon(
+              onPressed:
+                  onChoose == null ? null : () => onChoose!(ImageSource.camera),
+              icon: const Icon(Icons.camera_alt_outlined),
+              label: const Text('Camera'),
+            ),
+          OutlinedButton.icon(
+            onPressed:
+                onChoose == null ? null : () => onChoose!(ImageSource.gallery),
+            icon: const Icon(Icons.photo_library_outlined),
+            label: const Text('Gallery'),
+          ),
+        ],
+      );
+}
+
 class MemberPhotos {
   MemberPhotos(this.client, this.repository);
   final SupabaseClient client;
   final WorkspaceRepository repository;
   final Map<String, ({String url, DateTime expires})> _urls = {};
+
+  Future<void> uploadCreatedMember(String id, Uint8List bytes) async {
+    final member = await (repository.db.select(repository.db.cachedRecords)
+          ..where((row) =>
+              row.scope.equals(repository.scope) &
+              row.kind.equals('members') &
+              row.id.equals(id)))
+        .getSingleOrNull();
+    if (member == null || member.syncState != 'synced' || member.version == 0) {
+      throw StateError('The member has not synced yet. Reconnect and retry.');
+    }
+    await upload(member, bytes);
+  }
+
   Future<String> url(String path) async {
     final cached = _urls[path];
     if (cached != null && cached.expires.isAfter(DateTime.now())) {
@@ -193,31 +251,18 @@ class MemberPhotoEditor extends StatefulWidget {
 class _MemberPhotoEditorState extends State<MemberPhotoEditor> {
   bool busy = false;
   String? message;
-  Future<void> choose(CachedRecord member) async {
+  Future<void> choose(CachedRecord member, ImageSource source) async {
     setState(() {
       busy = true;
       message = 'Choose a photo';
     });
     try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 90,
-        requestFullMetadata: false,
-      );
-      if (file == null) {
+      final bytes = await pickMemberPhoto(source);
+      if (!mounted) return;
+      if (bytes == null) {
         if (mounted) setState(() => message = null);
         return;
       }
-      if (await file.length() > 12 * 1024 * 1024) {
-        throw FormatException('Choose a photo smaller than 12 MB.');
-      }
-      if (mounted) setState(() => message = 'Optimizing photo…');
-      final bytes = await compute(
-        compressMemberPhoto,
-        await file.readAsBytes(),
-      );
       if (mounted) setState(() => message = 'Uploading photo…');
       await widget.photos.upload(member, bytes);
       if (mounted) {
@@ -261,20 +306,14 @@ class _MemberPhotoEditorState extends State<MemberPhotoEditor> {
                 MemberPhoto(photos: widget.photos, path: path, size: 112),
                 if (widget.photos.repository.access.editMembers) ...[
                   SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : () => choose(member),
-                    icon: busy
-                        ? const LoadingSkeleton(
-                            label: 'Updating profile photo',
-                            child: SkeletonBlock(width: 18, height: 18),
-                          )
-                        : Icon(Icons.add_a_photo_outlined),
-                    label: Text(
-                      path == null || path.isEmpty
-                          ? 'Add profile photo'
-                          : 'Change profile photo',
-                    ),
+                  MemberPhotoSourceButtons(
+                    onChoose: busy ? null : (source) => choose(member, source),
                   ),
+                  if (busy)
+                    const LoadingSkeleton(
+                      label: 'Updating profile photo',
+                      child: SkeletonBlock(height: 6),
+                    ),
                   Text(
                     'A familiar face makes every check-in more personal.',
                     style: TextStyle(fontSize: 12),

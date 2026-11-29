@@ -1774,6 +1774,12 @@ Future<void> showRecordEditor(
   var status = data['status'] as String? ?? 'active',
       unit = data['duration_unit'] as String? ?? 'months';
   var busy = false;
+  var pickingPhoto = false;
+  Uint8List? photo;
+  String? savedMemberId;
+  final photos =
+      member && record == null ? context.read<MemberPhotos?>() : null;
+  final sync = photos == null ? null : context.read<SyncEngine>();
   String? error;
   final route = DialogRoute<void>(
     context: context,
@@ -1795,6 +1801,56 @@ Future<void> showRecordEditor(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (photos != null) ...[
+                    if (photo != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.memory(photo!,
+                            width: 96, height: 96, fit: BoxFit.cover),
+                      ),
+                    const SizedBox(height: 8),
+                    const Text('Profile photo (optional)'),
+                    MemberPhotoSourceButtons(
+                      onChoose: busy || pickingPhoto
+                          ? null
+                          : (source) async {
+                              update(() {
+                                pickingPhoto = true;
+                                error = null;
+                              });
+                              try {
+                                final selected = await pickMemberPhoto(source);
+                                if (dialogContext.mounted && selected != null) {
+                                  update(() => photo = selected);
+                                }
+                              } catch (failure) {
+                                if (dialogContext.mounted) {
+                                  update(() => error = failure
+                                          is FormatException
+                                      ? failure.message
+                                      : 'Unable to open the photo picker. Check permissions or try Gallery.');
+                                }
+                              } finally {
+                                if (dialogContext.mounted) {
+                                  update(() => pickingPhoto = false);
+                                }
+                              }
+                            },
+                    ),
+                    if (pickingPhoto)
+                      const LoadingSkeleton(
+                        label: 'Preparing profile photo',
+                        child: SkeletonBlock(height: 6),
+                      ),
+                    if (photo != null)
+                      TextButton(
+                        onPressed: busy || pickingPhoto || savedMemberId != null
+                            ? null
+                            : () => update(() => photo = null),
+                        child: const Text('Remove photo'),
+                      ),
+                    const SizedBox(height: 14),
+                  ],
                   if (member && record != null)
                     Padding(
                         padding: const EdgeInsets.only(bottom: 16),
@@ -1805,6 +1861,7 @@ Future<void> showRecordEditor(
                       padding: EdgeInsets.only(bottom: 14),
                       child: TextFormField(
                         controller: controllers[f],
+                        enabled: !busy && savedMemberId == null,
                         decoration: InputDecoration(
                           prefixIcon: Icon(switch (f) {
                             'full_name' => Icons.person_outline_rounded,
@@ -1902,7 +1959,9 @@ Future<void> showRecordEditor(
                           label: displayLabel(s),
                         ),
                     ],
-                    onChanged: (v) => status = v!,
+                    onChanged: busy || savedMemberId != null
+                        ? null
+                        : (v) => status = v!,
                   ),
                   if (error != null)
                     Padding(
@@ -1920,11 +1979,13 @@ Future<void> showRecordEditor(
         ),
         actions: [
           TextButton(
-            onPressed: busy ? null : () => Navigator.pop(dialogContext),
-            child: Text('Cancel'),
+            onPressed: busy || pickingPhoto
+                ? null
+                : () => Navigator.pop(dialogContext),
+            child: Text(savedMemberId == null ? 'Cancel' : 'Close'),
           ),
           FilledButton(
-            onPressed: busy
+            onPressed: busy || pickingPhoto
                 ? null
                 : () async {
                     if (!form.currentState!.validate()) return;
@@ -1962,16 +2023,25 @@ Future<void> showRecordEditor(
                           values['allowed_pause_days'] as String,
                         );
                       }
-                      await repo.save(
-                        kind,
-                        values,
-                        id: record?.id,
-                        version: record?.version ?? 0,
-                      );
+                      final id = savedMemberId ??
+                          await repo.save(
+                            kind,
+                            values,
+                            id: record?.id,
+                            version: record?.version ?? 0,
+                          );
+                      if (photos != null && photo != null) {
+                        savedMemberId = id;
+                        await sync!.sync();
+                        await photos.uploadCreatedMember(id, photo!);
+                      }
                       if (dialogContext.mounted) Navigator.pop(dialogContext);
                     } catch (e) {
+                      if (!dialogContext.mounted) return;
                       update(() {
-                        error = e.toString();
+                        error = savedMemberId == null
+                            ? e.toString()
+                            : 'Member saved. The photo could not be confirmed. Check your connection and retry the photo, or add it later in Member Details.';
                         busy = false;
                       });
                     }
@@ -1979,9 +2049,11 @@ Future<void> showRecordEditor(
             child: Text(
               busy
                   ? 'Saving…'
-                  : member
-                      ? 'Save member'
-                      : 'Save package',
+                  : savedMemberId != null
+                      ? 'Retry photo'
+                      : member
+                          ? 'Save member'
+                          : 'Save package',
             ),
           ),
         ],
