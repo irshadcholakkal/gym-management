@@ -101,9 +101,16 @@ class _GymProAppState extends State<GymProApp> with WidgetsBindingObserver {
         ].contains(path)) {
           final pending = _pendingNotification;
           _pendingNotification = null;
-          return pending ?? '/';
+          final access = session.access!;
+          return pending != null && access.allows(Uri.parse(pending).path)
+              ? pending
+              : access.workspaceHome;
         }
-        if (!session.access!.allows(path)) return '/';
+        final access = session.access!;
+        if (!access.allows(path) ||
+            path == '/workspace-empty' && access.workspaceHome != path) {
+          return access.workspaceHome;
+        }
         return null;
       },
       routes: [
@@ -205,6 +212,7 @@ class _GymProAppState extends State<GymProApp> with WidgetsBindingObserver {
                   '/notifications',
                   '/settings',
                   '/sync',
+                  '/workspace-empty',
                 ])
                   GoRoute(
                     path: path.substring(1),

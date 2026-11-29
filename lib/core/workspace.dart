@@ -51,6 +51,7 @@ import 'record_labels.dart';
 import 'directory_index.dart';
 import 'directory_filters.dart';
 import '../features/payments/domain/discount_totals.dart';
+import '../features/payments/domain/collection_totals.dart';
 import 'database/database.dart';
 import 'sync/sync_engine.dart';
 import 'sync/durable_operations.dart';
@@ -233,7 +234,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final title =
         destinations.where((d) => d.$1 == widget.path).firstOrNull?.$2 ??
-            'Overview';
+            'Workspace';
     final navigation = AnimatedContainer(
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
@@ -411,9 +412,12 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                                 ),
                               ),
                               const ThemeSwitcher(),
-                              WorkspaceSyncAction(
-                                  repository: repository, sync: sync),
-                              NotificationBell(),
+                              if (widget.access.canOpen(WorkspaceSection.sync))
+                                WorkspaceSyncAction(
+                                    repository: repository, sync: sync),
+                              if (widget.access
+                                  .canOpen(WorkspaceSection.notifications))
+                                NotificationBell(),
                               SizedBox(width: wide ? 12 : 4),
                               CircleAvatar(
                                 radius: wide ? 20 : 16,
@@ -563,19 +567,17 @@ class WorkspaceSyncAction extends StatelessWidget {
                         : pending > 0
                             ? '$pending changes awaiting confirmation'
                             : 'Workspace synchronized');
-            return SearchablePopupButton<String>(
-              tooltip: 'Sync workspace',
-              onSelected: (value) async {
-                if (value == 'sync') {
-                  await sync.sync();
-                  final failure = sync.state.error;
-                  if (failure != null && context.mounted) {
-                    showErrorMessage(context, failure);
-                  }
-                  return;
-                }
-                if (value == 'center') context.navigateTo('/sync');
-              },
+            return IconButton(
+              tooltip: status.running ? message : 'Sync now\n$message',
+              onPressed: status.running
+                  ? null
+                  : () async {
+                      await sync.sync();
+                      final failure = sync.state.error;
+                      if (failure != null && context.mounted) {
+                        showErrorMessage(context, failure);
+                      }
+                    },
               icon: Badge(
                 isLabelVisible: pending > 0 || error != null,
                 label: Text(error != null ? '!' : '$pending'),
@@ -591,15 +593,6 @@ class WorkspaceSyncAction extends StatelessWidget {
                             ? Theme.of(context).colorScheme.error
                             : Theme.of(context).colorScheme.primary),
               ),
-              items: [
-                SearchableOption<String>(enabled: false, label: message),
-                SearchableOption<String>(
-                    value: 'sync',
-                    enabled: !status.running,
-                    label: 'Sync now'),
-                SearchableOption<String>(
-                    value: 'center', label: 'Open sync center'),
-              ],
             );
           },
         ),
@@ -616,6 +609,17 @@ class WorkspaceContent extends StatelessWidget {
   final Map<String, String> queryParameters;
   @override
   Widget build(BuildContext context) {
+    if (path == '/workspace-empty') {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'No sections are assigned to your account. Contact your gym administrator.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
     if (path == '/') return const Dashboard();
     if (path == '/sync') return const SyncCenter();
     if (path == '/settings') return const SettingsPanel();
@@ -686,62 +690,45 @@ class Dashboard extends StatelessWidget {
             .map((r) => jsonDecode(r.payload) as Map)
             .where((data) => data['status'] != 'voided')
             .toList();
-        final balance = invoices.fold<int>(
-          0,
-          (sum, r) =>
-              sum +
-              ((r['total_minor'] as int? ?? 0) -
-                  (r['paid_minor'] as int? ?? 0) -
-                  (r['credit_minor'] as int? ?? 0)),
-        );
-        final today = DateTime.now().toUtc().add(Duration(hours: 4));
+        final now = DateTime.now();
+        final today = now.toUtc().add(const Duration(hours: 4));
         final date = DateTime.utc(today.year, today.month, today.day);
-        final reversed = all
-            .where((r) => r.kind == 'payment_reversals')
-            .map((r) => (jsonDecode(r.payload) as Map)['payment_id'])
-            .toSet();
         final payments = all
-            .where((r) => r.kind == 'payments' && !reversed.contains(r.id))
-            .map((r) => jsonDecode(r.payload) as Map)
-            .toList();
-        int collected(bool month) => payments.where((p) {
-              final d = DateTime.parse(p['created_at'] as String)
-                  .toUtc()
-                  .add(Duration(hours: 4));
-              return d.year == today.year &&
-                  d.month == today.month &&
-                  (month || d.day == today.day);
-            }).fold<int>(0, (sum, p) => sum + (p['amount_minor'] as int));
-        final expiring = subscriptions
-            .where(
-              (s) =>
-                  s['status'] == 'active' &&
-                  DateTime.parse(s['end_exclusive'] as String)
-                          .subtract(Duration(days: 1))
-                          .difference(date)
-                          .inDays >=
-                      0 &&
-                  DateTime.parse(s['end_exclusive'] as String)
-                          .subtract(Duration(days: 1))
-                          .difference(date)
-                          .inDays <=
-                      7,
-            )
-            .length;
-        final overdue = invoices
-            .where(
-              (i) =>
-                  i['status'] != 'voided' &&
-                  DateTime.parse(i['due_date'] as String).isBefore(date),
-            )
+            .where((r) => r.kind == 'payments')
+            .map((r) => {...jsonDecode(r.payload) as Map, 'id': r.id});
+        final reversals = all
+            .where((r) => r.kind == 'payment_reversals')
+            .map((r) => jsonDecode(r.payload) as Map);
+        final collections = CollectionTotals(payments, reversals);
+        String currencyOf(Map invoice) => invoice['currency'] as String? ?? 'AED';
+        final currencies = {
+          ...invoices.map(currencyOf),
+          ...collections.currencies,
+        }.toList()..sort();
+        if (currencies.isEmpty) currencies.add('AED');
+        String moneyByCurrency(int Function(String) total) => currencies
+            .map((currency) => Money.format(total(currency), currency))
+            .join('\n');
+        int outstanding(String currency, {bool overdue = false}) => invoices
+            .where((invoice) {
+              if (currencyOf(invoice) != currency) return false;
+              if (!overdue) return true;
+              final due = DateTime.tryParse(invoice['due_date']?.toString() ?? '');
+              return due != null &&
+                  DateTime.utc(due.year, due.month, due.day).isBefore(date);
+            })
             .fold<int>(
               0,
-              (sum, i) =>
+              (sum, invoice) =>
                   sum +
-                  (i['total_minor'] as int) -
-                  (i['paid_minor'] as int) -
-                  (i['credit_minor'] as int? ?? 0),
+                  (invoice['total_minor'] as int? ?? 0) -
+                  (invoice['paid_minor'] as int? ?? 0) -
+                  (invoice['credit_minor'] as int? ?? 0),
             );
+        int countMemberships(String filter) => subscriptions
+            .where((record) =>
+                MembershipStatus(record, now: now).matchesFilter(filter))
+            .length;
         final metrics = <(String, String, IconData, Color)>[
           (
             'Registered members',
@@ -751,57 +738,58 @@ class Dashboard extends StatelessWidget {
           ),
           (
             'Active memberships',
-            '${subscriptions.where((r) => MembershipStatus(r).matchesFilter('active')).length}',
+            '${countMemberships('active')}',
             Icons.verified_outlined,
             Theme.of(context).colorScheme.secondaryContainer,
           ),
           (
             'Paused memberships',
-            '${subscriptions.where((r) => r['status'] == 'paused').length}',
+            '${countMemberships('paused')}',
             Icons.pause_circle_outline,
             Theme.of(context).colorScheme.secondaryContainer,
           ),
           if (repo.access.finances)
             (
               'Outstanding balance',
-              Money.format(balance),
+              moneyByCurrency(outstanding),
               CupertinoIcons.creditcard,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
           (
             'Expired memberships',
-            '${subscriptions.where((s) => MembershipStatus(s).matchesFilter('expired')).length}',
+            '${countMemberships('expired')}',
             Icons.event_busy,
             Theme.of(context).colorScheme.secondaryContainer,
           ),
           (
             'Expiring within 7 days',
-            '$expiring',
+            '${countMemberships('expiring_soon')}',
             Icons.event_available,
             Theme.of(context).colorScheme.secondaryContainer,
           ),
           if (repo.access.finances) ...[
             (
               'Discounts given this month',
-              Money.format(DiscountTotals.forMonth(invoices, today)),
+              moneyByCurrency((currency) =>
+                  DiscountTotals.forMonth(invoices, today, currency: currency)),
               Icons.local_offer_outlined,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
             (
-              'Collected today',
-              Money.format(collected(false)),
+              'Net collections today',
+              moneyByCurrency((currency) => collections.forDay(currency, today)),
               Icons.payments_outlined,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
             (
-              'Collected this month',
-              Money.format(collected(true)),
+              'Net collections this month',
+              moneyByCurrency((currency) => collections.forMonth(currency, today)),
               Icons.trending_up,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
             (
               'Overdue balance',
-              Money.format(overdue),
+              moneyByCurrency((currency) => outstanding(currency, overdue: true)),
               Icons.schedule,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
@@ -814,7 +802,8 @@ class Dashboard extends StatelessWidget {
                 spacing: compact ? 12 : 16,
                 runSpacing: compact ? 12 : 16,
                 children: [
-                  for (final m in metrics)
+                  for (final m in metrics.where((metric) =>
+                      repo.access.allows(Uri.parse(destination(metric.$1)).path)))
                     SizedBox(
                       width: box.maxWidth < 600
                           ? (box.maxWidth - 12) / 2
@@ -890,10 +879,13 @@ class Dashboard extends StatelessWidget {
               ),
             ),
             SizedBox(height: 24),
-            if (repo.access.finances) ...[
-              CollectionChart(payments: payments, today: today),
+            if (repo.access.canOpen(WorkspaceSection.payments)) ...[
+              for (final currency in currencies)
+                CollectionChart(
+                    collections: collections, currency: currency, today: today),
               SizedBox(height: 24),
             ],
+            if (repo.access.canOpen(WorkspaceSection.members))
             Card(
               child: Padding(
                 padding: EdgeInsets.all(compact ? 16 : 24),
@@ -948,6 +940,10 @@ class Dashboard extends StatelessWidget {
               ),
             ),
             SizedBox(height: 24),
+            if (repo.access.editMembers ||
+                repo.access.administer &&
+                    repo.access.canOpen(WorkspaceSection.packages) ||
+                repo.access.canOpen(WorkspaceSection.sync))
             Card(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -977,17 +973,19 @@ class Dashboard extends StatelessWidget {
                             icon: Icon(Icons.person_add_alt),
                             label: Text('Add member'),
                           ),
-                        if (repo.access.administer)
+                        if (repo.access.administer &&
+                            repo.access.canOpen(WorkspaceSection.packages))
                           OutlinedButton.icon(
                             onPressed: () => context.navigateTo('/packages'),
                             icon: Icon(CupertinoIcons.cube_box),
                             label: Text('Manage packages'),
                           ),
-                        OutlinedButton.icon(
-                          onPressed: () => context.navigateTo('/sync'),
-                          icon: Icon(CupertinoIcons.cloud),
-                          label: Text('Review sync activity'),
-                        ),
+                        if (repo.access.canOpen(WorkspaceSection.sync))
+                          OutlinedButton.icon(
+                            onPressed: () => context.navigateTo('/sync'),
+                            icon: Icon(CupertinoIcons.cloud),
+                            label: Text('Review sync activity'),
+                          ),
                       ],
                     ),
                   ],
@@ -1340,6 +1338,7 @@ class _RecordDirectoryState extends State<RecordDirectory> {
                             final actions = <Widget>[
                               if (kind == 'employees' &&
                                   repo.access.administer &&
+                                  m['user_id'] != repo.access.userId &&
                                   m['access_role'] != 'owner')
                                 IconButton(
                                   tooltip: 'Send password setup email',
@@ -2237,7 +2236,8 @@ class SettingsPanel extends StatelessWidget {
         const SizedBox(height: 16),
         ReceiptDesignCard(),
         SizedBox(height: 16),
-        PushNotificationSettingsCard(),
+        if (access.canOpen(WorkspaceSection.notifications))
+          const PushNotificationSettingsCard(),
         SizedBox(height: 16),
         InstallAppCard(),
         SizedBox(height: 20),

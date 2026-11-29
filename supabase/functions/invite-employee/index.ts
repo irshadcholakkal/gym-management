@@ -37,8 +37,14 @@ Deno.serve(async (req: Request) => {
     }
     const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
     const options = typeof input.access_options === 'string' ? JSON.parse(input.access_options) : input.access_options ?? {};
+    const optionKeys = [
+      'edit_members', 'operations', 'discounts', 'administration',
+      'section_overview', 'section_members', 'section_packages', 'section_memberships',
+      'section_payments', 'section_receipts', 'section_reports', 'section_team',
+      'section_notifications', 'section_sync', 'section_settings',
+    ];
     if ((username && (!/^[a-z][a-z0-9_.-]{2,31}$/.test(username) || username.startsWith('emp-'))) ||
-        !options || Array.isArray(options) || typeof options !== 'object' || Object.entries(options).some(([key, value]) => !['edit_members', 'operations', 'discounts', 'administration'].includes(key) || typeof value !== 'boolean')) {
+        !options || Array.isArray(options) || typeof options !== 'object' || Object.entries(options).some(([key, value]) => !optionKeys.includes(key) || typeof value !== 'boolean')) {
       return new Response('{"error":"Invalid username or access options"}', { status: 400, headers });
     }
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });

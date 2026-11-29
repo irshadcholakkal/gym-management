@@ -12,13 +12,14 @@ import '../../core/record_labels.dart';
 import '../../core/sync/sync_engine.dart';
 import '../../core/sync/workspace_repository.dart';
 import '../members/member_identity.dart';
+import '../auth/domain/access.dart';
 import '../subscriptions/data/operations_repository.dart';
 import 'domain/money.dart';
 
 Future<void> showPayAllInvoices(
     BuildContext context, CachedRecord member) async {
   final repo = context.read<WorkspaceRepository>();
-  if (!repo.access.finances) return;
+  if (!repo.access.canOpen(WorkspaceSection.payments)) return;
   final sync = context.read<SyncEngine>();
   final receipt = await showDialog<Map<String, dynamic>>(
     context: context,
@@ -34,8 +35,9 @@ Future<void> showPayAllInvoices(
   } catch (_) {/* The payment is already confirmed. */}
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(
-            'All reviewed invoices paid. Receipt #${receipt['receipt_number']} is available in Receipts.')));
+        content: Text(repo.access.canOpen(WorkspaceSection.receipts)
+            ? 'All reviewed invoices paid. Receipt #${receipt['receipt_number']} is available in Receipts.'
+            : 'All reviewed invoices paid.')));
   }
 }
 

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'searchable_dropdown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Soft surfaces with Emirates red accents in both appearances.
@@ -318,23 +317,39 @@ class ThemeSwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     final preference =
         context.dependOnInheritedWidgetOfExactType<ThemeScope>()?.notifier;
-    return SearchablePopupButton<ThemeMode>(
+    return IconButton(
       tooltip: 'Appearance',
-      initialValue: preference?.mode ?? ThemeMode.system,
       icon: Icon(Theme.of(context).brightness == Brightness.dark
           ? Icons.dark_mode_outlined
           : Icons.light_mode_outlined),
-      onSelected: (value) => preference?.select(value),
-      items: [
-        for (final mode in ThemeMode.values)
-          SearchableOption(
-              value: mode,
-              label: switch (mode) {
-                ThemeMode.system => 'Use device theme',
-                ThemeMode.light => 'Light',
-                ThemeMode.dark => 'Dark'
-              }),
-      ],
+      onPressed: preference == null
+          ? null
+          : () async {
+              final mode = await showDialog<ThemeMode>(
+                context: context,
+                builder: (context) => SimpleDialog(
+                  title: const Text('Appearance'),
+                  children: [
+                    for (final (mode, label) in const [
+                      (ThemeMode.system, 'Use device theme'),
+                      (ThemeMode.light, 'Light'),
+                      (ThemeMode.dark, 'Dark'),
+                    ])
+                      ListTile(
+                        title: Text(label),
+                        selected: mode == preference.mode,
+                        trailing: mode == preference.mode
+                            ? const Icon(Icons.check)
+                            : null,
+                        onTap: () => Navigator.pop(context, mode),
+                      ),
+                  ],
+                ),
+              );
+              if (mode != null && context.mounted) {
+                await preference.select(mode);
+              }
+            },
     );
   }
 }

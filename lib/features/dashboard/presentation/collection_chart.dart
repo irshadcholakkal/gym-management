@@ -3,14 +3,17 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../payments/domain/money.dart';
+import '../../payments/domain/collection_totals.dart';
 
 class CollectionChart extends StatelessWidget {
   const CollectionChart({
     super.key,
-    required this.payments,
+    required this.collections,
+    required this.currency,
     required this.today,
   });
-  final List<Map> payments;
+  final CollectionTotals collections;
+  final String currency;
   final DateTime today;
   @override
   Widget build(BuildContext context) {
@@ -18,17 +21,9 @@ class CollectionChart extends StatelessWidget {
     final months = [
       for (var i = 5; i >= 0; i--) DateTime.utc(today.year, today.month - i),
     ];
-    final totals = months
-        .map(
-          (m) => payments.where((p) {
-            final date = DateTime.parse(p['created_at'] as String)
-                .toUtc()
-                .add(const Duration(hours: 4));
-            return date.year == m.year && date.month == m.month;
-          }).fold<int>(0, (sum, p) => sum + (p['amount_minor'] as int)),
-        )
-        .toList();
-    final maximum = max(1, totals.reduce(max));
+    final totals =
+        months.map((month) => collections.forMonth(currency, month)).toList();
+    final maximum = max(1, totals.map((total) => total.abs()).reduce(max));
     const names = [
       'Jan',
       'Feb',
@@ -54,7 +49,9 @@ class CollectionChart extends StatelessWidget {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
-            Text('Confirmed payments, excluding reversals',
+            Text(
+                '$currency · Payments less reversals on their recorded dates. '
+                'Negative months are shown in red.',
                 style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 24),
             SizedBox(
@@ -65,14 +62,14 @@ class CollectionChart extends StatelessWidget {
                   for (var i = 0; i < months.length; i++)
                     Expanded(
                       child: Tooltip(
-                        message: Money.format(totals[i]),
+                        message: Money.format(totals[i], currency),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             Flexible(
                               child: TweenAnimationBuilder<double>(
-                                tween:
-                                    Tween(begin: 0, end: totals[i] / maximum),
+                                tween: Tween(
+                                    begin: 0, end: totals[i].abs() / maximum),
                                 duration:
                                     MediaQuery.disableAnimationsOf(context)
                                         ? Duration.zero
@@ -89,11 +86,15 @@ class CollectionChart extends StatelessWidget {
                                     minHeight: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: i == 5
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(context)
-                                            .colorScheme
-                                            .secondaryContainer,
+                                    color: totals[i] < 0
+                                        ? Theme.of(context).colorScheme.error
+                                        : i == 5
+                                            ? Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                            : Theme.of(context)
+                                                .colorScheme
+                                                .secondaryContainer,
                                     borderRadius: const BorderRadius.vertical(
                                       top: Radius.circular(6),
                                     ),

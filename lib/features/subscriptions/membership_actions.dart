@@ -62,7 +62,8 @@ class MembershipActions extends StatelessWidget {
             button('pause', 'Pause membership', CupertinoIcons.pause_circle),
           if (status == 'paused')
             button('resume', 'Resume membership', CupertinoIcons.play_circle),
-          button('invoices', 'View invoices', CupertinoIcons.doc_text),
+          if (access.canOpen(WorkspaceSection.payments))
+            button('invoices', 'View invoices', CupertinoIcons.doc_text),
           button(
               'whatsapp', 'WhatsApp message', CupertinoIcons.chat_bubble_text),
           if (more.isNotEmpty)

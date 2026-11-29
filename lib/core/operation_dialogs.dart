@@ -461,13 +461,21 @@ Future<void> showServerOperation(
                           ? null
                           : (value) => update(() {
                                 role = value;
-                                employeeOptions.clear();
+                                employeeOptions.removeWhere(
+                                    (key, _) => !key.startsWith('section_'));
                               }),
                     ),
                   ],
                   if (type == 'invite') ...[
                     SizedBox(height: 12),
                     EmployeeRoleSummary(role: role),
+                    SizedBox(height: 12),
+                    EmployeeSectionFields(
+                      role: role,
+                      options: employeeOptions,
+                      enabled: !busy,
+                      onChanged: () => update(() {}),
+                    ),
                     SizedBox(height: 14),
                     TextFormField(
                         controller: username,
@@ -601,7 +609,8 @@ Future<void> showServerOperation(
                           )),
                         );
                       }
-                      if (receipt != null && parentContext.mounted) {
+                      if (receipt != null && parentContext.mounted &&
+                          repo.access.canOpen(WorkspaceSection.receipts)) {
                         final finalized = receipt;
                         await Navigator.of(parentContext).push(
                           MaterialPageRoute<void>(

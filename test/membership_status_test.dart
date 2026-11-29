@@ -11,7 +11,10 @@ void main() {
     expect(state('active', '2026-10-29').status, 'expired');
     expect(state('active', '2026-10-30').countdown, 'Last day today');
     expect(state('active', '2026-11-05').status, 'expiring_soon');
-    expect(state('active', '2026-11-06').status, 'active');
+    expect(state('active', '2026-11-06').status, 'expiring_soon');
+    expect(state('active', '2026-11-06').countdown, 'Expires in 7 days');
+    expect(state('active', '2026-11-06').matchesFilter('expiring_soon'), isTrue);
+    expect(state('active', '2026-11-07').status, 'active');
   });
   test('paused membership does not become expired from stored end date', () {
     expect(state('paused', '2026-10-01').status, 'paused');

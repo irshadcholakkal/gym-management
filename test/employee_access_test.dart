@@ -118,10 +118,46 @@ void main() {
               .role,
           GymRole.admin);
       expect(tester.widget<CheckboxListTile>(discounts).value, isTrue);
+      await tester.ensureVisible(find.text('Manual'));
+      await tester.tap(find.text('Manual'));
+      await tester.pumpAndSettle();
+      final payments = find.widgetWithText(CheckboxListTile, 'Payments');
+      expect(tester.widget<CheckboxListTile>(payments).value, isTrue);
+      await tester.ensureVisible(payments);
+      await tester.tap(payments);
+      await tester.pumpAndSettle();
+      final sections = tester
+          .widget<EmployeeSectionFields>(find.byType(EmployeeSectionFields));
+      expect(sections.options['section_payments'], isFalse);
+      await tester.ensureVisible(find.text('Automatic'));
+      await tester.tap(find.text('Automatic'));
+      await tester.pumpAndSettle();
+      expect(sections.options.containsKey('section_payments'), isFalse);
       await tester.tap(find.text(invite ? 'Close' : 'Cancel'));
       await tester.pumpAndSettle();
     });
   }
+
+  test('Manual sections control navigation and have a safe landing page', () {
+    final access = GymAccess(
+      gymId: 'g',
+      userId: 'u',
+      name: '',
+      gymName: '',
+      role: GymRole.manager,
+      options: {
+        for (final section in WorkspaceSection.values)
+          section.option: section == WorkspaceSection.payments,
+      },
+    );
+    expect(access.workspaceHome, '/payments');
+    expect(access.allows('/members'), isFalse);
+    expect(access.allows('/reports'), isFalse);
+    expect(access.allows('/payments'), isTrue);
+    expect(access.permissionKey, isNot('1111'));
+    access.options['section_payments'] = false;
+    expect(access.workspaceHome, '/workspace-empty');
+  });
 
   test('Custom options restrict a role without expanding it', () {
     const restricted = GymAccess(

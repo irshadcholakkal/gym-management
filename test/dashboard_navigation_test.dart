@@ -46,8 +46,8 @@ void main() {
       'Expiring within 7 days': '/subscriptions?filter=expiring_soon',
       'Outstanding balance': '/payments',
       'Discounts given this month': '/payments',
-      'Collected today': '/payments',
-      'Collected this month': '/payments',
+      'Net collections today': '/payments',
+      'Net collections this month': '/payments',
       'Overdue balance': '/payments',
     };
     for (final entry in destinations.entries) {

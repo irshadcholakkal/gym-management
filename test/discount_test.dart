@@ -17,6 +17,9 @@ void main() {
       expect(quote.subtotalMinor, 31000);
       expect(quote.taxMinor, 1300);
       expect(quote.totalMinor, 27300);
+      const halfFils = MembershipQuote(priceMinor: 10, taxBasisPoints: 500);
+      expect(halfFils.taxMinor, 1);
+      expect(halfFils.totalMinor, 11);
     },
   );
   test('Monthly discount totals follow Dubai boundaries and exclude voided/other currencies', () {

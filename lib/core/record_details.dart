@@ -399,7 +399,9 @@ class RecordDetails extends StatelessWidget {
                           return (invoice['paid_minor'] as int? ?? 0) > 0 ||
                               (invoice['credit_minor'] as int? ?? 0) > 0;
                         }),
-                        paymentHistoryLoaded: snapshot.hasData),
+                        paymentHistoryLoaded: snapshot.hasData &&
+                            repository.access
+                                .canOpen(WorkspaceSection.payments)),
                   if (member && photos != null)
                     _DetailSection(
                         title: 'Profile photo',
@@ -408,7 +410,7 @@ class RecordDetails extends StatelessWidget {
                             photos: photos!, member: current)),
                   if (current.kind == 'subscriptions' &&
                       m['deleted_at'] == null &&
-                      repository.access.finances)
+                      repository.access.canOpen(WorkspaceSection.payments))
                     _DetailSection(
                         title: 'Invoices & payments',
                         subtitle:
@@ -531,16 +533,23 @@ class _MemberActivityState extends State<_MemberActivity> {
   String selected = 'subscriptions';
   @override
   Widget build(BuildContext context) {
-    final finance = widget.repository.access.finances;
+    final access = widget.repository.access;
+    final finance = access.finances;
+    final memberships = access.canOpen(WorkspaceSection.memberships);
+    final payments = access.canOpen(WorkspaceSection.payments);
     final sections = <String, String>{
-      'subscriptions': 'Memberships',
-      if (finance) ...{
+      if (memberships) 'subscriptions': 'Memberships',
+      if (payments) ...{
         'payments': 'Payments',
         'invoices': 'Invoices',
-        'receipts': 'Receipts'
       },
+      if (access.canOpen(WorkspaceSection.receipts)) 'receipts': 'Receipts',
     };
-    final active = sections.containsKey(selected) ? selected : 'subscriptions';
+    if (sections.isEmpty && (!finance || widget.onOperation == null)) {
+      return const SizedBox.shrink();
+    }
+    final active =
+        sections.containsKey(selected) ? selected : sections.keys.firstOrNull;
     final records = widget.records.where((r) => r.kind == active).toList();
     final unpaid = widget.records.where((r) {
       if (r.kind != 'invoices' || r.syncState != 'synced') return false;
@@ -568,43 +577,46 @@ class _MemberActivityState extends State<_MemberActivity> {
             if (finance && widget.onOperation != null) ...[
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                FilledButton.icon(
-                  onPressed: widget.member.syncState == 'synced'
-                      ? () => widget.onOperation!('subscribe', widget.member)
-                      : null,
-                  icon: const Icon(CupertinoIcons.add),
-                  label: const Text('New membership'),
-                ),
+                if (memberships)
+                  FilledButton.icon(
+                    onPressed: widget.member.syncState == 'synced'
+                        ? () => widget.onOperation!('subscribe', widget.member)
+                        : null,
+                    icon: const Icon(CupertinoIcons.add),
+                    label: const Text('New membership'),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () =>
                       widget.onOperation!('whatsapp', widget.member),
                   icon: const Icon(CupertinoIcons.chat_bubble_text),
                   label: const Text('WhatsApp message'),
                 ),
-                OutlinedButton.icon(
-                  onPressed: unpaid.isEmpty
-                      ? null
-                      : () => widget.onOperation!('pay_all', widget.member),
-                  icon: const Icon(CupertinoIcons.checkmark_alt_circle),
-                  label: const Text('Pay all invoices'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: unpaid.isEmpty
-                      ? null
-                      : () {
-                          if (unpaid.length == 1) {
-                            widget.onOperation!('pay', unpaid.single);
-                          } else {
-                            setState(() => selected = 'invoices');
-                          }
-                        },
-                  icon: const Icon(CupertinoIcons.creditcard),
-                  label: const Text('Pay invoice'),
-                ),
+                if (payments)
+                  OutlinedButton.icon(
+                    onPressed: unpaid.isEmpty
+                        ? null
+                        : () => widget.onOperation!('pay_all', widget.member),
+                    icon: const Icon(CupertinoIcons.checkmark_alt_circle),
+                    label: const Text('Pay all invoices'),
+                  ),
+                if (payments)
+                  OutlinedButton.icon(
+                    onPressed: unpaid.isEmpty
+                        ? null
+                        : () {
+                            if (unpaid.length == 1) {
+                              widget.onOperation!('pay', unpaid.single);
+                            } else {
+                              setState(() => selected = 'invoices');
+                            }
+                          },
+                    icon: const Icon(CupertinoIcons.creditcard),
+                    label: const Text('Pay invoice'),
+                  ),
               ]),
             ],
             const SizedBox(height: 12),
-            if (records.isEmpty)
+            if (active != null && records.isEmpty)
               Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Text('No ${sections[active]!.toLowerCase()} yet.')),

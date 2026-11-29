@@ -14,17 +14,17 @@ class MembershipStatus {
 
   DateTime? get end => date(data['end_exclusive']);
   int? get days => end?.difference(today).inDays;
+  int? get daysUntilLastValidDay {
+    final remaining = days;
+    return remaining == null ? null : remaining - 1;
+  }
+
   bool matchesFilter(String filter) {
     if (filter == 'active') {
       return status == 'active' || status == 'expiring_soon';
     }
     if (filter == 'expiring_soon') {
-      final lastDay = end?.subtract(const Duration(days: 1));
-      final remaining = lastDay?.difference(today).inDays;
-      return data['status'] == 'active' &&
-          remaining != null &&
-          remaining >= 0 &&
-          remaining <= 7;
+      return status == 'expiring_soon';
     }
     return status == filter;
   }
@@ -33,8 +33,9 @@ class MembershipStatus {
     if (data['deleted_at'] != null) return 'deleted';
     final raw = data['status']?.toString() ?? 'draft';
     if (raw != 'active') return raw;
-    if (days != null && days! <= 0) return 'expired';
-    if (days != null && days! <= 7) return 'expiring_soon';
+    final untilExpiry = daysUntilLastValidDay;
+    if (untilExpiry != null && untilExpiry < 0) return 'expired';
+    if (untilExpiry != null && untilExpiry <= 7) return 'expiring_soon';
     return raw;
   }
 
@@ -62,7 +63,10 @@ class MembershipStatus {
           ? 'Expired today'
           : 'Expired ${-remaining} days ago';
     }
-    return remaining == 1 ? 'Last day today' : '$remaining days remaining';
+    if (remaining == 1) return 'Last day today';
+    return remaining == 2
+        ? 'Expires in 1 day'
+        : 'Expires in ${remaining - 1} days';
   }
 }
 

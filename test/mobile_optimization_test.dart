@@ -25,6 +25,17 @@ class _OutboxRepository extends WorkspaceRepository {
   Stream<List<SyncOperation>> watchOutbox() => outbox;
 }
 
+class _ManualSync extends SyncEngine {
+  _ManualSync(super.repository, super.client) : super(autoStart: false);
+
+  int calls = 0;
+
+  @override
+  Future<void> sync() async {
+    calls++;
+  }
+}
+
 class AccessRepository implements AuthRepository {
   Map<String, bool> options = {};
   final events = StreamController<AuthState>.broadcast();
@@ -51,9 +62,9 @@ class AccessRepository implements AuthRepository {
 }
 
 void main() {
-  testWidgets('Sync Center shows a message when local activity fails',
+  testWidgets('Sync starts directly and the Sync Center shows load errors',
       (tester) async {
-    final outbox = StreamController<List<SyncOperation>>();
+    final outbox = StreamController<List<SyncOperation>>.broadcast();
     final db = GymDatabase.forTesting(NativeDatabase.memory());
     final client = (await tester.runAsync(() async => SupabaseClient(
         'https://example.test', 'test-key',
@@ -68,7 +79,7 @@ void main() {
           role: GymRole.admin),
       outbox.stream,
     );
-    final sync = SyncEngine(repo, client, autoStart: false);
+    final sync = _ManualSync(repo, client);
     addTearDown(() => tester.runAsync(() async {
           await outbox.close();
           await sync.close();
@@ -78,12 +89,25 @@ void main() {
 
     await tester.pumpWidget(RepositoryProvider<WorkspaceRepository>.value(
       value: repo,
-      child: BlocProvider.value(
+      child: BlocProvider<SyncEngine>.value(
         value: sync,
-        child: const MaterialApp(home: Scaffold(body: SyncCenter())),
+        child: MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(
+              actions: [WorkspaceSyncAction(repository: repo, sync: sync)],
+            ),
+            body: const SyncCenter(),
+          ),
+        ),
       ),
     ));
     expect(find.byType(SkeletonRows), findsOneWidget);
+    await tester.tap(find.descendant(
+        of: find.byType(WorkspaceSyncAction),
+        matching: find.byType(IconButton)));
+    await tester.pump();
+    expect(sync.calls, 1);
+    expect(find.byType(Dialog), findsNothing);
     outbox.addError(StateError('Unavailable storage'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unable to load sync activity'), findsOneWidget);

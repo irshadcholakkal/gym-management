@@ -69,6 +69,95 @@ class EmployeeRoleSummary extends StatelessWidget {
   }
 }
 
+class EmployeeSectionFields extends StatelessWidget {
+  const EmployeeSectionFields({
+    super.key,
+    required this.role,
+    required this.options,
+    required this.onChanged,
+    required this.enabled,
+  });
+
+  final GymRole role;
+  final Map<String, bool> options;
+  final VoidCallback onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final access = GymAccess(
+      gymId: '',
+      userId: '',
+      name: '',
+      gymName: '',
+      role: role,
+      options: options,
+    );
+    final defaults = GymAccess(
+      gymId: '',
+      userId: '',
+      name: '',
+      gymName: '',
+      role: role,
+      options: {
+        for (final entry in options.entries)
+          if (!entry.key.startsWith('section_')) entry.key: entry.value,
+      },
+    );
+    final manual = WorkspaceSection.values
+        .any((section) => options.containsKey(section.option));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Section access', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Automatic')),
+              ButtonSegment(value: true, label: Text('Manual')),
+            ],
+            selected: {manual},
+            onSelectionChanged: !enabled
+                ? null
+                : (selection) {
+                    for (final section in WorkspaceSection.values) {
+                      if (selection.single) {
+                        options[section.option] = access.canOpen(section);
+                      } else {
+                        options.remove(section.option);
+                      }
+                    }
+                    onChanged();
+                  },
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (!manual)
+          Text(WorkspaceSection.values
+              .where(access.canOpen)
+              .map((section) => section.label)
+              .join(' · '))
+        else
+          for (final section in WorkspaceSection.values)
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(section.label),
+              value: access.canOpen(section),
+              onChanged: !enabled || !defaults.canOpen(section)
+                  ? null
+                  : (value) {
+                      options[section.option] = value!;
+                      onChanged();
+                    },
+            ),
+      ],
+    );
+  }
+}
+
 Future<void> showEmployeeAccess(
     BuildContext context, CachedRecord record) async {
   final repo = context.read<WorkspaceRepository>();
@@ -141,10 +230,18 @@ Future<void> showEmployeeAccess(
                               ? null
                               : (value) => update(() {
                                     role = value;
-                                    options.clear();
+                                    options.removeWhere((key, _) =>
+                                        !key.startsWith('section_'));
                                   })),
                       const SizedBox(height: 12),
                       EmployeeRoleSummary(role: role),
+                      const SizedBox(height: 16),
+                      EmployeeSectionFields(
+                        role: role,
+                        options: options,
+                        enabled: !busy,
+                        onChanged: () => update(() {}),
+                      ),
                       const SizedBox(height: 16),
                       const Text('Available options',
                           style: TextStyle(fontWeight: FontWeight.w600)),

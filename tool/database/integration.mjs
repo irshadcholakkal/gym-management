@@ -472,5 +472,74 @@ await check('Gym backups contain only the owner’s gym and referenced media', a
   await db.exec('reset role; set role anon');
   await assert.rejects(() => rpc('get_gym_backup', [gymA]), e => e.code === '42501');
 });
+await check('Immediate plan quotes round tax in fils and reject stale calculations after a change', async () => {
+  const gym = randomUUID();
+  const user = randomUUID();
+  const person = randomUUID();
+  const plans = [randomUUID(), randomUUID(), randomUUID()];
+  await db.exec('reset role');
+  await db.query('insert into auth.users(id) values($1)', [user]);
+  await db.query("insert into public.gyms(id,name) values($1,'Quote calculation gym')", [gym]);
+  await db.query("insert into public.gym_users(gym_id,user_id,role) values($1,$2,'owner')", [gym,user]);
+  await login(user);
+  await rpc('apply_sync_operation', [gym,randomUUID(),'members',person,0,
+    {full_name:'Quote member',phone:'+971501234567',joining_date:today,status:'active'}]);
+  for (const [index, price] of [10005,20010,30015].entries()) {
+    await rpc('apply_sync_operation', [gym,randomUUID(),'membership_packages',plans[index],0,
+      {name:`Plan ${index}`,duration_value:30,duration_unit:'days',price_minor:price,
+        allowed_pause_days:0,currency:'AED',status:'active'}]);
+  }
+  await db.exec('reset role');
+  await db.query('update public.membership_packages set tax_basis_points=500 where gym_id=$1',[gym]);
+  await login(user);
+  const created = await rpc('create_subscription', [gym,person,plans[0],today,randomUUID()]);
+  const subscription = created.subscription.id;
+  const first = await rpc('quote_plan_change', [gym,subscription,plans[1]]);
+  const stale = await rpc('quote_plan_change', [gym,subscription,plans[2]]);
+  assert.equal(first.old_tax_minor,500);
+  assert.equal(first.new_tax_minor,1001);
+  assert.equal(first.delta_minor,10506);
+  const operation = randomUUID();
+  const args = [gym,subscription,plans[1],first,'Prorated upgrade',operation];
+  const applied = await rpc('apply_plan_change', args);
+  assert.equal(applied.invoice.total_minor,10506);
+  assert.deepEqual(await rpc('apply_plan_change',args),applied);
+  await assert.rejects(
+    () => rpc('apply_plan_change',[gym,subscription,plans[2],stale,'Stale quote',randomUUID()]),
+    e => e.code === '40001');
+
+  const largePlan = randomUUID();
+  await db.exec('reset role');
+  await db.query(
+    "insert into public.membership_packages(id,gym_id,name,duration_value,duration_unit,price_minor,tax_basis_points) values($1,$2,'Large plan',30,'days',2000000000000000,10000)",
+    [largePlan,gym]);
+  await login(user);
+  const large = await rpc('create_subscription',
+    [gym,person,largePlan,created.subscription.end_exclusive,randomUUID()]);
+  assert.equal(large.invoice.tax_minor,2000000000000000);
+  assert.equal(large.invoice.total_minor,4000000000000000);
+});
+await check('Manual employee sections restrict table reads, sync and direct actions', async () => {
+  await db.exec('reset role');
+  await db.query('update public.gym_users set active=true where user_id=$1',[employeeUser]);
+  await login(a);
+  const options = {section_members:false,section_payments:false,section_receipts:false,
+    section_reports:false,section_memberships:true};
+  await rpc('set_employee_access',[gymA,employeeUser,'admin','employee.test',options]);
+  await login(employeeUser);
+  for (const table of ['members','invoices','payments','receipts']) {
+    assert.equal((await db.query(`select id from public.${table} where gym_id=$1`,[gymA])).rows.length,0);
+  }
+  const {changes} = await rpc('pull_changes',[gymA,0]);
+  assert.ok(changes.some(row => row.kind === 'subscriptions' && row.payload));
+  assert.ok(changes.every(row => !row.payload || !['members','invoices','payments','receipts'].includes(row.kind)));
+  await assert.rejects(()=>rpc('get_invoice_document',[gymA,invoice.id]),e=>e.code==='42501');
+  await assert.rejects(()=>rpc('get_period_report',[gymA,2026,1]),e=>e.code==='42501');
+  await assert.rejects(()=>rpc('set_employee_access',[gymA,employeeUser,'admin','employee.test',{}]),e=>e.code==='42501');
+  await login(a);
+  await rpc('set_employee_access',[gymA,employeeUser,'manager','employee.test',{}]);
+  await login(employeeUser);
+  assert.ok((await db.query('select id from public.invoices where gym_id=$1',[gymA])).rows.length>0);
+});
 console.log(`${passed} database integration checks passed. Hosted Auth, Realtime and Storage were stubbed.`);
 await db.close();
