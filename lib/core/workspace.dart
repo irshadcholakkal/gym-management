@@ -1,6 +1,7 @@
 import 'navigation.dart';
 import '../features/reports/presentation/reports_page.dart';
 import '../features/subscriptions/membership_deletion.dart';
+import '../features/members/member_deletion.dart';
 import 'status_badge.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import '../features/notifications/push_notification_controls.dart';
@@ -159,6 +160,13 @@ Future<void> openRecordDetails(
                   showRecordWhatsApp(context, repository, target);
                 } else if (action == 'pay_all') {
                   showPayAllInvoices(context, target);
+                } else if (action == 'delete_member') {
+                  showMemberDeletion(context, target).then((deleted) {
+                    if (deleted && context.mounted) {
+                      Navigator.of(context, rootNavigator: true)
+                          .popUntil((route) => route is! PopupRoute);
+                    }
+                  });
                 } else if (action == 'delete' || action == 'restore') {
                   showMembershipDeletion(context, target,
                       restore: action == 'restore');

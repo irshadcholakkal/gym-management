@@ -506,6 +506,25 @@ class RecordDetails extends StatelessWidget {
                           title: heading,
                           child: SelectableText(value(key),
                               style: Theme.of(context).textTheme.bodyLarge)),
+                  if (member &&
+                      repository.access.administer &&
+                      onOperation != null)
+                    _DetailSection(
+                        title: 'Delete member',
+                        subtitle:
+                            'Permanently removes this member and their unpaid memberships. Members with payment history cannot be deleted. Archive them instead.',
+                        child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                    foregroundColor: scheme.error,
+                                    side: BorderSide(color: scheme.error)),
+                                onPressed: current.syncState == 'synced'
+                                    ? () =>
+                                        onOperation!('delete_member', current)
+                                    : null,
+                                icon: const Icon(CupertinoIcons.trash),
+                                label: const Text('Delete member')))),
                 ]),
           );
         },

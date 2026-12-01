@@ -36,6 +36,14 @@ class DurableOperations implements OperationsRepository {
           (id) => inner.setMembershipDeleted(
               subscription, version, deleted, reason, id));
   @override
+  Future<void> deleteMember(String member, int version, String operation) =>
+      _command(
+          'member_delete',
+          member,
+          operation,
+          {'member': member, 'version': version},
+          (id) => inner.deleteMember(member, version, id));
+  @override
   Future<Map<String, dynamic>> memberInvoiceQuote(String member) =>
       inner.memberInvoiceQuote(member);
   @override
