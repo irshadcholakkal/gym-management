@@ -4,8 +4,8 @@ import '../../core/database/database.dart';
 import '../../core/sync/workspace_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/record_labels.dart';
+import '../../core/whatsapp_launch.dart';
 import '../members/member_identity.dart';
 import 'domain/membership_status.dart';
 
@@ -70,6 +70,8 @@ Map<String, String> membershipWhatsAppTemplates(
 Future<void> showRecordWhatsApp(BuildContext context,
     WorkspaceRepository repository, CachedRecord target) async {
   if (!repository.access.finances) return;
+  // Reserve the WhatsApp tab while the browser still counts the tap.
+  final launch = WhatsAppLaunch.begin();
   try {
     final records =
         await repository.watchKinds(['members', 'subscriptions']).first;
@@ -104,8 +106,12 @@ Future<void> showRecordWhatsApp(BuildContext context,
       });
       subscription = memberships.firstOrNull ?? {'status': 'no_membership'};
     }
-    if (!context.mounted) return;
+    if (!context.mounted) {
+      launch.cancel();
+      return;
+    }
     await showMembershipWhatsApp(context,
+        launch: launch,
         subscription: subscription,
         member: member,
         package:
@@ -113,6 +119,7 @@ Future<void> showRecordWhatsApp(BuildContext context,
                 'gym',
         gym: repository.access.gymName);
   } catch (_) {
+    launch.cancel();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text(
@@ -127,9 +134,22 @@ Future<void> showMembershipWhatsApp(
   required Map member,
   required String package,
   required String gym,
+  WhatsAppLaunch? launch,
 }) async {
   final templates = membershipWhatsAppTemplates(
       subscription: subscription, member: member, package: package, gym: gym);
+  // One tap: with a saved number, the chat opens straight away with the
+  // message for the membership's status typed in. The form below only
+  // appears when the number is missing or invalid.
+  final saved = whatsappPhone(member['whatsapp']?.toString() ?? '') ??
+      whatsappPhone(member['phone']?.toString() ?? '');
+  if (saved != null &&
+      await (launch ?? WhatsAppLaunch.begin())
+          .open(saved, templates.values.first)) {
+    return;
+  }
+  launch?.cancel();
+  if (!context.mounted) return;
   var selected = templates.keys.first;
   final message = TextEditingController(text: templates[selected]);
   final whatsapp = member['whatsapp']?.toString().trim() ?? '';
@@ -216,10 +236,8 @@ Future<void> showMembershipWhatsApp(
                         return;
                       }
                       try {
-                        final uri = Uri.https(
-                            'wa.me', '/$number', {'text': message.text.trim()});
-                        if (!await launchUrl(uri,
-                            mode: LaunchMode.externalApplication)) {
+                        if (!await WhatsAppLaunch.begin()
+                            .open(number, message.text.trim())) {
                           throw StateError('Unable to launch');
                         }
                         if (context.mounted) Navigator.pop(context);

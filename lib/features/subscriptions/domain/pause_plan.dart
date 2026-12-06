@@ -1,0 +1,73 @@
+/// Pause allowance arithmetic for one membership. It mirrors the server rules
+/// in `transition_subscription`: the allowance may be used in several pauses
+/// or all at once, and each pause has a planned resume date.
+class PausePlan {
+  PausePlan(this.membership, List<Map> pauses)
+      : pauses = [...pauses]..sort((a, b) =>
+            '${a['start_date']}'.compareTo('${b['start_date']}'));
+
+  final Map membership;
+  final List<Map> pauses;
+
+  static DateTime? day(Object? value) {
+    final parsed = DateTime.tryParse(value?.toString() ?? '');
+    return parsed == null
+        ? null
+        : DateTime.utc(parsed.year, parsed.month, parsed.day);
+  }
+
+  int get allowance => membership['pause_allowance'] as int? ?? 0;
+
+  /// The pause that has not resumed yet, if any.
+  Map? get open => pauses.where((p) => p['resume_date'] == null).firstOrNull;
+
+  /// Days used by finished pauses.
+  int get used => pauses.fold(0, (total, p) {
+        final start = day(p['start_date']), end = day(p['resume_date']);
+        return start == null || end == null
+            ? total
+            : total + end.difference(start).inDays;
+      });
+
+  int get remaining => allowance - used < 0 ? 0 : allowance - used;
+
+  /// Day after the last valid membership day, as stored on the server.
+  DateTime? get endExclusive => day(membership['end_exclusive']);
+
+  /// The last day a pause starting on [start] may cover.
+  DateTime? maxPauseLastDay(DateTime start) =>
+      remaining <= 0 ? null : start.add(Duration(days: remaining - 1));
+
+  /// The new last valid day if a pause of [days] days starts now.
+  DateTime? lastDayAfterPause(int days) =>
+      endExclusive?.add(Duration(days: days - 1));
+
+  /// The last valid day before any change.
+  DateTime? get currentLastDay =>
+      endExclusive?.subtract(const Duration(days: 1));
+
+  /// For resuming the open pause on [resumeOn]: the pause days that count
+  /// and the resulting last valid day.
+  ({DateTime resumeOn, int days, DateTime lastDay})? resume(
+      DateTime resumeOn, {bool administrator = false}) {
+    final pause = open, end = endExclusive;
+    final start = day(pause?['start_date']);
+    if (pause == null || end == null || start == null) return null;
+    final planned = day(pause['intended_resume_date']);
+    var effective = resumeOn.isBefore(start) ? start : resumeOn;
+    if (planned != null && effective.isAfter(planned)) effective = planned;
+    final cap = start.add(Duration(days: remaining));
+    if (!administrator && effective.isAfter(cap)) effective = cap;
+    // A planned pause is already included in end_exclusive; an unplanned
+    // (older) open pause is not.
+    final base = planned == null
+        ? end
+        : end.subtract(Duration(days: planned.difference(start).inDays));
+    final days = effective.difference(start).inDays;
+    return (
+      resumeOn: effective,
+      days: days,
+      lastDay: base.add(Duration(days: days - 1)),
+    );
+  }
+}

@@ -22,6 +22,116 @@ import 'error_message.dart';
 import 'record_labels.dart';
 import '../features/members/member_identity.dart';
 import 'calendar_clock_field.dart';
+import '../features/subscriptions/domain/pause_plan.dart';
+
+/// Shows the pause allowance, the latest date a pause can run to, and the
+/// membership expiry before and after the pause or resume.
+class _PauseSummary extends StatelessWidget {
+  const _PauseSummary({
+    required this.plan,
+    required this.action,
+    required this.date,
+    required this.days,
+    required this.administrator,
+  });
+  final PausePlan plan;
+  final String action;
+  final DateTime? date;
+  final int? days;
+  final bool administrator;
+
+  String _d(DateTime value) =>
+      displayDate(value.toIso8601String().substring(0, 10));
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final lines = <(String, String)>[
+      ('Pause allowance',
+          '${plan.allowance} days · ${plan.used} used · ${plan.remaining} left'),
+    ];
+    String? warning;
+    final start = date;
+    if (action == 'pause' && start != null) {
+      final maxLast = plan.maxPauseLastDay(start);
+      final n = days;
+      if (maxLast != null) {
+        lines.add(('Maximum pause end date', _d(maxLast)));
+      }
+      if (n != null && n > 0 && n <= plan.remaining) {
+        final last = start.add(Duration(days: n - 1));
+        lines.add(('This pause', '${_d(start)} to ${_d(last)} ($n days)'));
+        lines.add(('Resumes on', _d(last.add(const Duration(days: 1)))));
+      }
+      if (plan.currentLastDay case final current?) {
+        lines.add(('Current expiry date', _d(current)));
+        if (n != null && n > 0 && n <= plan.remaining) {
+          lines.add(('New expiry date', _d(plan.lastDayAfterPause(n)!)));
+        }
+        if (maxLast != null) {
+          lines.add((
+            'Latest possible expiry',
+            _d(plan.lastDayAfterPause(plan.remaining)!)
+          ));
+        }
+        if (!start.isBefore(plan.endExclusive!)) {
+          warning = 'The pause must start on or before ${_d(current)}.';
+        }
+      }
+      if (plan.remaining <= 0) {
+        warning = 'All ${plan.allowance} pause days have been used.';
+      }
+    } else if (action == 'resume' && start != null) {
+      final open = plan.open;
+      if (open != null) {
+        lines.add(('Paused since', displayDate(open['start_date'])));
+        if (open['intended_resume_date'] != null) {
+          lines.add(('Planned resume date',
+              displayDate(open['intended_resume_date'])));
+        }
+      }
+      if (plan.resume(start, administrator: administrator) case final r?) {
+        lines.add(('Pause days counted', '${r.days}'));
+        lines.add(('New expiry date', _d(r.lastDay)));
+        if (r.resumeOn != start) {
+          warning =
+              'The pause cannot run past ${_d(r.resumeOn)}, so the membership resumes on that day.';
+        }
+      }
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (label, value) in lines)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Text.rich(TextSpan(children: [
+                TextSpan(text: '$label: '),
+                TextSpan(
+                    text: value,
+                    style: TextStyle(
+                        fontWeight: label.startsWith('New expiry')
+                            ? FontWeight.w700
+                            : FontWeight.w500)),
+              ])),
+            ),
+          if (warning != null) ...[
+            const SizedBox(height: 6),
+            Text(warning,
+                style: TextStyle(color: theme.colorScheme.error)),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 /// Adds calendar months the way PostgreSQL intervals do, clamping the day to
 /// the last day of the target month (Jan 31 + 1 month = Feb 28/29).
@@ -50,6 +160,7 @@ Future<void> showServerOperation(
       Uuid().v4(); // Retained across uncertain retries in this dialog.
   List<CachedRecord> members = [];
   List<CachedRecord> packages = [];
+  List<Map> pauses = [];
   Future<List<CachedRecord>> loadSynced(String kind) =>
       (repo.db.select(repo.db.cachedRecords)
             ..where((r) =>
@@ -62,6 +173,13 @@ Future<void> showServerOperation(
     if (type != 'invite') members = await loadSynced('members');
     if (type == 'subscribe') {
       packages = await loadSynced('membership_packages');
+    }
+    if (type == 'transition' && record != null) {
+      pauses = [
+        for (final r in await loadSynced('subscription_pauses'))
+          if ((jsonDecode(r.payload) as Map)['subscription_id'] == record.id)
+            jsonDecode(r.payload) as Map
+      ];
     }
   } catch (_) {
     if (context.mounted) {
@@ -88,7 +206,20 @@ Future<void> showServerOperation(
   final employeeOptions = <String, bool>{};
   final discount = TextEditingController(text: '0.00'),
       discountReason = TextEditingController(),
-      extraDays = TextEditingController(text: '0');
+      extraDays = TextEditingController(text: '0'),
+      pauseDays = TextEditingController();
+  final pausePlan = PausePlan(values, pauses);
+  pauseDays.text = '${pausePlan.remaining}';
+  // Pending balance of the invoice being paid. The amount field starts with
+  // it so a full payment needs no typing; staff can change it for a partial one.
+  final outstandingMinor = type == 'pay'
+      ? (values['total_minor'] as int? ?? 0) -
+          (values['paid_minor'] as int? ?? 0) -
+          (values['credit_minor'] as int? ?? 0)
+      : 0;
+  if (outstandingMinor > 0) {
+    amount.text = Money.format(outstandingMinor, '').trim();
+  }
   if (renewal) {
     final end = DateTime.tryParse(values['end_exclusive'] as String? ?? '');
     if (end != null && end.isAfter(DateTime.parse(date.text))) {
@@ -384,7 +515,11 @@ Future<void> showServerOperation(
                       enabled: !attempted,
                       label: type == 'subscribe'
                           ? '3. Start date'
-                          : 'Effective date',
+                          : action == 'pause'
+                              ? 'Pause starts on'
+                              : action == 'resume'
+                                  ? 'Resume on'
+                                  : 'Effective date',
                       validator: (v) {
                         final parsed = DateTime.tryParse(v ?? '');
                         return parsed == null ||
@@ -419,6 +554,48 @@ Future<void> showServerOperation(
                           ? null
                           : (v) => update(() => action = v!),
                     ),
+                    if (action == 'pause') ...[
+                      SizedBox(height: 14),
+                      TextFormField(
+                        controller: pauseDays,
+                        enabled: !attempted && pausePlan.remaining > 0,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: 'Pause for (days)',
+                          prefixIcon: const Icon(CupertinoIcons.pause_circle),
+                          helperText:
+                              'Use part of the allowance now and the rest later, or all of it at once.',
+                          helperMaxLines: 2,
+                        ),
+                        validator: (v) {
+                          final days = int.tryParse(v?.trim() ?? '');
+                          if (pausePlan.remaining <= 0) {
+                            return 'No pause days are left for this membership';
+                          }
+                          if (days == null || days <= 0) {
+                            return 'Enter whole days, at least 1';
+                          }
+                          if (days > pausePlan.remaining) {
+                            return 'Only ${pausePlan.remaining} pause days are left';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                    if (action == 'pause' || action == 'resume') ...[
+                      SizedBox(height: 14),
+                      ListenableBuilder(
+                        listenable: Listenable.merge([date, pauseDays]),
+                        builder: (context, _) => _PauseSummary(
+                          plan: pausePlan,
+                          action: action,
+                          date: PausePlan.day(date.text),
+                          days: int.tryParse(pauseDays.text.trim()),
+                          administrator: repo.access.administer,
+                        ),
+                      ),
+                    ],
                     SizedBox(height: 14),
                     TextFormField(
                       controller: reason,
@@ -446,14 +623,20 @@ Future<void> showServerOperation(
                   ],
                   if (type == 'pay') ...[
                     Text(
-                      'Outstanding: ${Money.format((values['total_minor'] as int) - (values['paid_minor'] as int) - (values['credit_minor'] as int? ?? 0), values['currency'] as String)}',
+                      'Outstanding: ${Money.format(outstandingMinor, values['currency'] as String)}',
                     ),
                     SizedBox(height: 14),
                     TextFormField(
                       controller: amount,
                       enabled: !attempted,
+                      keyboardType:
+                          TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(
                           labelText: 'Amount received',
+                          helperText: outstandingMinor > 0
+                              ? 'Filled with the pending amount. Change it for a partial payment.'
+                              : null,
+                          helperMaxLines: 2,
                           prefixIcon:
                               const Icon(CupertinoIcons.money_dollar_circle)),
                       validator: (v) {
@@ -650,8 +833,11 @@ Future<void> showServerOperation(
                             date.text,
                             reason.text.trim(),
                             operation,
-                            days:
-                                action == 'extend' ? int.parse(amount.text) : 0,
+                            days: action == 'extend'
+                                ? int.parse(amount.text)
+                                : action == 'pause'
+                                    ? int.parse(pauseDays.text.trim())
+                                    : 0,
                           );
                         case 'pay':
                           final result = await operations.pay(
@@ -746,6 +932,7 @@ Future<void> showServerOperation(
     discount,
     discountReason,
     extraDays,
+    pauseDays,
   ]) {
     c.dispose();
   }

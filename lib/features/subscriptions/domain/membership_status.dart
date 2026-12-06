@@ -41,7 +41,7 @@ class MembershipStatus {
 
   String get countdown {
     if (status == 'paused') {
-      return 'Countdown paused · expiry recalculates on resume';
+      return 'Paused · resumes on the planned date, see the membership history';
     }
     if (status == 'deleted' ||
         status == 'cancelled' ||

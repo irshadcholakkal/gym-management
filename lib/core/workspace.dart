@@ -12,6 +12,8 @@ import '../features/receipts/domain/receipt_html.dart';
 import '../features/receipts/domain/invoice_html.dart';
 import '../features/receipts/domain/document_whatsapp.dart';
 import '../features/receipts/data/invoice_document_repository.dart';
+import '../features/receipts/data/shared_document_storage.dart';
+import 'whatsapp_launch.dart';
 import '../features/employees/employee_access.dart';
 import '../features/install/install_app_card.dart';
 import '../features/backup/gym_backup_card.dart';
@@ -75,12 +77,31 @@ const destinations = <(String, String, IconData)>[
   ('/settings', 'Settings', CupertinoIcons.slider_horizontal_3),
 ];
 
+final _documentsBeingShared = <String>{};
+
+/// One tap: prepares the PDF and opens the member's WhatsApp chat with the
+/// details typed in. The Android app attaches the PDF itself; elsewhere the
+/// message carries a private link to the PDF.
 Future<void> shareDocumentWhatsApp(
     BuildContext context, CachedRecord record) async {
   final repo = context.read<WorkspaceRepository>();
-  if (!repo.access.finances) return;
+  if (!repo.access.finances || !_documentsBeingShared.add(record.id)) return;
+  // Reserve the WhatsApp tab while the browser still counts the tap.
+  final launch = WhatsAppLaunch.begin();
+  final invoice = record.kind == 'invoices';
+  final label = invoice ? 'invoice' : 'receipt';
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(SnackBar(
+      duration: const Duration(minutes: 1),
+      content: Row(children: [
+        const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2)),
+        const SizedBox(width: 16),
+        Expanded(child: Text('Preparing $label for WhatsApp…')),
+      ])));
   try {
-    final invoice = record.kind == 'invoices';
     final client = context.read<SupabaseClient>();
     final operations = context.read<OperationsRepository>();
     final document = invoice
@@ -102,20 +123,71 @@ Future<void> shareDocumentWhatsApp(
     final message = document['snapshot'] is Map
         ? documentWhatsAppMessage(document, invoice: invoice)
         : '';
-    final phone = whatsappPhone(snapshot['member_phone']?.toString() ?? '');
-    if (!await shareReceiptHtmlPdf(html, title,
-        message: message, phone: phone ?? '')) {
+    final phone = await _documentMemberPhone(repo, record, document, snapshot);
+    final bytes = await renderReceiptHtmlPdf(html, title);
+    if (bytes == null) {
       throw const FormatException(
-          'HTML PDF sharing is unavailable on this device. Open GymPro in your browser to share or download the PDF.');
+          'Unable to create the PDF on this device. Try again from GymPro in your browser.');
+    }
+    final filename = '${title.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '-')}.pdf';
+    // Android: straight into the member's chat with the PDF attached.
+    if (phone != null &&
+        await sendPdfToWhatsAppChat(bytes, filename,
+            phone: phone, message: message)) {
+      launch.cancel();
+      messenger.hideCurrentSnackBar();
+      return;
+    }
+    final link = await SharedDocumentStorage(client, repo.access.gymId)
+        .link(record.kind, record.id, bytes);
+    final text = [
+      if (message.isNotEmpty) message,
+      'View or download your $label (PDF):\n$link',
+    ].join('\n\n');
+    if (!await launch.open(phone, text)) {
+      throw const FormatException(
+          'Unable to open WhatsApp. Allow pop-ups for GymPro or check that WhatsApp is installed.');
+    }
+    messenger.hideCurrentSnackBar();
+    if (phone == null) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text(
+              'No WhatsApp number is saved for this member. Choose the chat in WhatsApp.')));
     }
   } catch (error) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(error is FormatException
-              ? error.message
-              : 'Unable to share the document. Check your connection and try again.')));
-    }
+    launch.cancel();
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+        content: Text(error is FormatException
+            ? error.message
+            : 'Unable to send the $label. Check your connection and try again.')));
+  } finally {
+    _documentsBeingShared.remove(record.id);
   }
+}
+
+/// The member's current WhatsApp number, falling back to their phone and
+/// then to the number printed on the document.
+Future<String?> _documentMemberPhone(WorkspaceRepository repo,
+    CachedRecord record, Map document, Map snapshot) async {
+  try {
+    final payload = jsonDecode(record.payload) as Map;
+    final memberId = document['member_id'] ??
+        payload['member_id'] ??
+        snapshot['member_id'];
+    if (memberId != null) {
+      final members = await repo.watchKinds(['members']).first;
+      final row = members.where((r) => r.id == memberId).firstOrNull;
+      if (row != null) {
+        final member = jsonDecode(row.payload) as Map;
+        for (final key in ['whatsapp', 'phone']) {
+          final number = whatsappPhone(member[key]?.toString() ?? '');
+          if (number != null) return number;
+        }
+      }
+    }
+  } catch (_) {}
+  return whatsappPhone(snapshot['member_phone']?.toString() ?? '');
 }
 
 Future<void> showInvoiceDocument(
@@ -158,13 +230,18 @@ Future<void> openRecordDetails(
               record: record,
               repository: repository,
               photos: photos,
-              actions: record.kind == 'subscriptions'
+              loadHistory: (id) =>
+                  context.read<OperationsRepository>().membershipHistory(id),
+              // Subscriptions and invoices show their actions inline.
+              actions: const ['subscriptions', 'invoices'].contains(record.kind)
                   ? const []
                   : actions.whereType<IconButton>().toList(),
               onOperation: (action, target) {
                 if (!context.mounted) return;
                 if (action == 'invoice') {
                   showInvoiceDocument(context, target);
+                } else if (action == 'share_document') {
+                  shareDocumentWhatsApp(context, target);
                 } else if (action == 'whatsapp') {
                   showRecordWhatsApp(context, repository, target);
                 } else if (action == 'pay_all') {
@@ -720,24 +797,26 @@ class Dashboard extends StatelessWidget {
             .where((r) => r.kind == 'payment_reversals')
             .map((r) => jsonDecode(r.payload) as Map);
         final collections = CollectionTotals(payments, reversals);
-        String currencyOf(Map invoice) => invoice['currency'] as String? ?? 'AED';
+        String currencyOf(Map invoice) =>
+            invoice['currency'] as String? ?? 'AED';
         final currencies = {
           ...invoices.map(currencyOf),
           ...collections.currencies,
-        }.toList()..sort();
+        }.toList()
+          ..sort();
         if (currencies.isEmpty) currencies.add('AED');
         String moneyByCurrency(int Function(String) total) => currencies
             .map((currency) => Money.format(total(currency), currency))
             .join('\n');
-        int outstanding(String currency, {bool overdue = false}) => invoices
-            .where((invoice) {
+        int outstanding(String currency, {bool overdue = false}) =>
+            invoices.where((invoice) {
               if (currencyOf(invoice) != currency) return false;
               if (!overdue) return true;
-              final due = DateTime.tryParse(invoice['due_date']?.toString() ?? '');
+              final due =
+                  DateTime.tryParse(invoice['due_date']?.toString() ?? '');
               return due != null &&
                   DateTime.utc(due.year, due.month, due.day).isBefore(date);
-            })
-            .fold<int>(
+            }).fold<int>(
               0,
               (sum, invoice) =>
                   sum +
@@ -797,19 +876,22 @@ class Dashboard extends StatelessWidget {
             ),
             (
               'Net collections today',
-              moneyByCurrency((currency) => collections.forDay(currency, today)),
+              moneyByCurrency(
+                  (currency) => collections.forDay(currency, today)),
               Icons.payments_outlined,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
             (
               'Net collections this month',
-              moneyByCurrency((currency) => collections.forMonth(currency, today)),
+              moneyByCurrency(
+                  (currency) => collections.forMonth(currency, today)),
               Icons.trending_up,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
             (
               'Overdue balance',
-              moneyByCurrency((currency) => outstanding(currency, overdue: true)),
+              moneyByCurrency(
+                  (currency) => outstanding(currency, overdue: true)),
               Icons.schedule,
               Theme.of(context).colorScheme.secondaryContainer,
             ),
@@ -822,8 +904,8 @@ class Dashboard extends StatelessWidget {
                 spacing: compact ? 12 : 16,
                 runSpacing: compact ? 12 : 16,
                 children: [
-                  for (final m in metrics.where((metric) =>
-                      repo.access.allows(Uri.parse(destination(metric.$1)).path)))
+                  for (final m in metrics.where((metric) => repo.access
+                      .allows(Uri.parse(destination(metric.$1)).path)))
                     SizedBox(
                       width: box.maxWidth < 600
                           ? (box.maxWidth - 12) / 2
@@ -906,112 +988,112 @@ class Dashboard extends StatelessWidget {
               SizedBox(height: 24),
             ],
             if (repo.access.canOpen(WorkspaceSection.members))
-            Card(
-              child: Padding(
-                padding: EdgeInsets.all(compact ? 16 : 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Recent registrations',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
+              Card(
+                child: Padding(
+                  padding: EdgeInsets.all(compact ? 16 : 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Recent registrations',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: () => context.navigateTo('/members'),
-                          child: Text('View all'),
-                        ),
-                      ],
-                    ),
-                    Divider(height: 32),
-                    if (members.isEmpty)
-                      const EmptyPanel(
-                        icon: CupertinoIcons.person_2,
-                        title: 'Your community starts here',
-                        message:
-                            'Add your first member to see registrations and membership activity.',
-                      )
-                    else
-                      ...members.reversed.take(5).map((r) {
-                        final m = jsonDecode(r.payload) as Map;
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: CircleAvatar(
-                            backgroundColor: Theme.of(context)
-                                .colorScheme
-                                .secondaryContainer,
-                            child: Icon(Icons.person_outline),
+                          TextButton(
+                            onPressed: () => context.navigateTo('/members'),
+                            child: Text('View all'),
                           ),
-                          title: Text(memberNameWithId(m)),
-                          subtitle: Text(m['phone'] as String),
-                          trailing: StatusBadge(r.syncState == 'synced'
-                              ? m['status'] as String? ?? 'active'
-                              : r.syncState),
-                        );
-                      }),
-                  ],
+                        ],
+                      ),
+                      Divider(height: 32),
+                      if (members.isEmpty)
+                        const EmptyPanel(
+                          icon: CupertinoIcons.person_2,
+                          title: 'Your community starts here',
+                          message:
+                              'Add your first member to see registrations and membership activity.',
+                        )
+                      else
+                        ...members.reversed.take(5).map((r) {
+                          final m = jsonDecode(r.payload) as Map;
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: CircleAvatar(
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .secondaryContainer,
+                              child: Icon(Icons.person_outline),
+                            ),
+                            title: Text(memberNameWithId(m)),
+                            subtitle: Text(m['phone'] as String),
+                            trailing: StatusBadge(r.syncState == 'synced'
+                                ? m['status'] as String? ?? 'active'
+                                : r.syncState),
+                          );
+                        }),
+                    ],
+                  ),
                 ),
               ),
-            ),
             SizedBox(height: 24),
             if (repo.access.editMembers ||
                 repo.access.administer &&
                     repo.access.canOpen(WorkspaceSection.packages) ||
                 repo.access.canOpen(WorkspaceSection.sync))
-            Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Your next move',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
+              Card(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Your next move',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      'Keep your members, memberships, and collections connected.',
-                    ),
-                    SizedBox(height: 20),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        if (repo.access.editMembers)
-                          FilledButton.icon(
-                            onPressed: () =>
-                                showRecordEditor(context, 'members'),
-                            icon: Icon(Icons.person_add_alt),
-                            label: Text('Add member'),
-                          ),
-                        if (repo.access.administer &&
-                            repo.access.canOpen(WorkspaceSection.packages))
-                          OutlinedButton.icon(
-                            onPressed: () => context.navigateTo('/packages'),
-                            icon: Icon(CupertinoIcons.cube_box),
-                            label: Text('Manage packages'),
-                          ),
-                        if (repo.access.canOpen(WorkspaceSection.sync))
-                          OutlinedButton.icon(
-                            onPressed: () => context.navigateTo('/sync'),
-                            icon: Icon(CupertinoIcons.cloud),
-                            label: Text('Review sync activity'),
-                          ),
-                      ],
-                    ),
-                  ],
+                      SizedBox(height: 8),
+                      Text(
+                        'Keep your members, memberships, and collections connected.',
+                      ),
+                      SizedBox(height: 20),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          if (repo.access.editMembers)
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  showRecordEditor(context, 'members'),
+                              icon: Icon(Icons.person_add_alt),
+                              label: Text('Add member'),
+                            ),
+                          if (repo.access.administer &&
+                              repo.access.canOpen(WorkspaceSection.packages))
+                            OutlinedButton.icon(
+                              onPressed: () => context.navigateTo('/packages'),
+                              icon: Icon(CupertinoIcons.cube_box),
+                              label: Text('Manage packages'),
+                            ),
+                          if (repo.access.canOpen(WorkspaceSection.sync))
+                            OutlinedButton.icon(
+                              onPressed: () => context.navigateTo('/sync'),
+                              icon: Icon(CupertinoIcons.cloud),
+                              label: Text('Review sync activity'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
             SizedBox(height: 16),
             Text(
               'Unsynchronized changes are stored on this device. Clearing browser storage removes them. Sync resumes while the application is open.',
@@ -1636,8 +1718,10 @@ class _RecordDirectoryState extends State<RecordDirectory> {
                                           ])),
                                   trailing: StatusBadge(membership.status),
                                   onTap: () => openRecordDetails(
-                                      directoryContext, r, repo, widget.photos,
-                                      const []),
+                                      directoryContext,
+                                      r,
+                                      repo,
+                                      widget.photos, const []),
                                 ),
                               );
                             }
@@ -2121,9 +2205,8 @@ class SyncCenter extends StatelessWidget {
       children: [
         BlocSelector<SyncEngine, SyncStatus, String?>(
           selector: (status) => status.error,
-          builder: (context, error) => error == null
-              ? const SizedBox.shrink()
-              : ErrorMessage(error),
+          builder: (context, error) =>
+              error == null ? const SizedBox.shrink() : ErrorMessage(error),
         ),
         Expanded(child: _SyncActivity(repo: repo)),
       ],
@@ -2259,7 +2342,8 @@ class _SyncActivity extends StatelessWidget {
                                 if (discard != true) return;
                                 try {
                                   await repo.db.transaction(() async {
-                                    await (repo.db.delete(repo.db.syncOperations)
+                                    await (repo.db
+                                            .delete(repo.db.syncOperations)
                                           ..where(
                                             (o) =>
                                                 o.id.equals(op.id) &
@@ -2274,9 +2358,10 @@ class _SyncActivity extends StatelessWidget {
                                                 r.kind.equals(op.kind),
                                           ))
                                         .go();
-                                    await (repo.db.delete(repo.db.syncCheckpoints)
-                                          ..where(
-                                              (c) => c.scope.equals(repo.scope)))
+                                    await (repo.db
+                                            .delete(repo.db.syncCheckpoints)
+                                          ..where((c) =>
+                                              c.scope.equals(repo.scope)))
                                         .go();
                                   });
                                   if (context.mounted) {

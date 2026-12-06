@@ -7,6 +7,7 @@ abstract interface class OperationsRepository {
   Future<void> setMembershipDeleted(String subscription, int version,
       bool deleted, String reason, String operation);
   Future<void> deleteMember(String member, int version, String operation);
+  Future<Map<String, dynamic>> membershipHistory(String subscription);
   Future<Map<String, dynamic>> memberInvoiceQuote(String member);
   Future<Map<String, dynamic>> payAllInvoices(
       String member,
@@ -90,6 +91,10 @@ class SupabaseOperationsRepository implements OperationsRepository {
     });
   }
 
+  @override
+  Future<Map<String, dynamic>> membershipHistory(String subscription) async =>
+      Map<String, dynamic>.from(await client.rpc('get_membership_history',
+          params: {'p_gym': gymId, 'p_subscription': subscription}) as Map);
   @override
   Future<Map<String, dynamic>> memberInvoiceQuote(String member) async =>
       Map<String, dynamic>.from(await client.rpc('member_invoice_payment_quote',

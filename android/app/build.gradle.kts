@@ -47,3 +47,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // FileProvider, used to hand invoice PDFs to WhatsApp.
+    implementation("androidx.core:core-ktx:1.13.1")
+}

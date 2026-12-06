@@ -1,6 +1,7 @@
 import 'status_badge.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import '../features/subscriptions/membership_actions.dart';
+import '../features/subscriptions/membership_history.dart';
 import '../features/auth/domain/access.dart';
 import 'dart:convert';
 
@@ -16,6 +17,9 @@ import 'database/database.dart';
 import 'record_labels.dart';
 import 'sync/workspace_repository.dart';
 
+typedef HistoryLoader = Future<Map<String, dynamic>> Function(
+    String subscription);
+
 /// One responsive detail surface for members, packages and operational records.
 class RecordDetailsPanel extends StatelessWidget {
   const RecordDetailsPanel(
@@ -24,8 +28,10 @@ class RecordDetailsPanel extends StatelessWidget {
       required this.repository,
       this.photos,
       this.onOperation,
+      this.loadHistory,
       this.actions = const []});
   final void Function(String action, CachedRecord record)? onOperation;
+  final HistoryLoader? loadHistory;
   final CachedRecord record;
   final WorkspaceRepository repository;
   final MemberPhotos? photos;
@@ -56,6 +62,7 @@ class RecordDetailsPanel extends StatelessWidget {
                   record: record,
                   repository: repository,
                   photos: photos,
+                  loadHistory: loadHistory,
                   onOperation: onOperation))),
       if (actions.isNotEmpty) ...[
         const Divider(height: 1),
@@ -123,8 +130,10 @@ class RecordDetails extends StatelessWidget {
       required this.record,
       required this.repository,
       this.photos,
+      this.loadHistory,
       this.onOperation});
   final void Function(String action, CachedRecord record)? onOperation;
+  final HistoryLoader? loadHistory;
   final MemberPhotos? photos;
   final CachedRecord record;
   final WorkspaceRepository repository;
@@ -136,6 +145,7 @@ class RecordDetails extends StatelessWidget {
           'members',
           'membership_packages',
           'subscriptions',
+          if (record.kind == 'subscriptions') 'subscription_pauses',
           if (repository.access.finances) 'invoices',
           if (repository.access.finances && record.kind == 'members') ...[
             'payments',
@@ -150,6 +160,15 @@ class RecordDetails extends StatelessWidget {
               record;
           final m = jsonDecode(current.payload) as Map<String, dynamic>;
           final labels = RecordLabels.lazy(records);
+          if (current.kind == 'invoices') {
+            return _InvoiceView(
+                invoice: current,
+                data: m,
+                labels: labels,
+                access: repository.access,
+                liveError: snapshot.hasError,
+                onOperation: onOperation);
+          }
           final scheme = Theme.of(context).colorScheme;
           final status = current.kind == 'subscriptions'
               ? MembershipStatus(m).status
@@ -386,6 +405,7 @@ class RecordDetails extends StatelessWidget {
                         records: related,
                         repository: repository,
                         labels: labels,
+                        loadHistory: loadHistory,
                         onOperation: onOperation),
                   if (!member &&
                       repository.access.finances &&
@@ -466,6 +486,23 @@ class RecordDetails extends StatelessWidget {
                               );
                             }),
                         ])),
+                  if (current.kind == 'subscriptions' &&
+                      repository.access.canOpen(WorkspaceSection.memberships))
+                    _DetailSection(
+                        title: 'Membership history',
+                        subtitle:
+                            'Everything that happened to this membership, oldest first.',
+                        child: MembershipHistory(
+                            membership: current,
+                            pauses: [
+                              for (final r in records)
+                                if (r.kind == 'subscription_pauses' &&
+                                    labels.lookup(r.kind, r.id)[
+                                            'subscription_id'] ==
+                                        current.id)
+                                  labels.lookup(r.kind, r.id)
+                            ],
+                            load: loadHistory)),
                   if (contact.isNotEmpty)
                     _DetailSection(
                         title: 'Contact & personal details',
@@ -537,7 +574,9 @@ class _MemberActivity extends StatefulWidget {
       required this.records,
       required this.repository,
       required this.labels,
+      this.loadHistory,
       this.onOperation});
+  final HistoryLoader? loadHistory;
   final CachedRecord member;
   final List<CachedRecord> records;
   final WorkspaceRepository repository;
@@ -673,6 +712,7 @@ class _MemberActivityState extends State<_MemberActivity> {
                       builder: (_) => RecordDetailsPanel(
                           record: item,
                           repository: widget.repository,
+                          loadHistory: widget.loadHistory,
                           onOperation: widget.onOperation)),
                 );
               }),
@@ -798,4 +838,413 @@ class _DetailSection extends StatelessWidget {
                     const SizedBox(height: 22),
                     child,
                   ]))));
+}
+
+/// Invoice-specific detail view: the balance first, then how it adds up,
+/// then who and what it is for. Actions sit next to the amount they act on.
+class _InvoiceView extends StatelessWidget {
+  const _InvoiceView(
+      {required this.invoice,
+      required this.data,
+      required this.labels,
+      required this.access,
+      required this.liveError,
+      this.onOperation});
+  final CachedRecord invoice;
+  final Map<String, dynamic> data;
+  final RecordLabels labels;
+  final GymAccess access;
+  final bool liveError;
+  final void Function(String action, CachedRecord record)? onOperation;
+
+  int _int(String key) => (data[key] as num?)?.toInt() ?? 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final phone = MediaQuery.sizeOf(context).width < 600;
+    final currency = data['currency'] as String? ?? 'AED';
+    String money(int minor) => Money.format(minor, currency);
+
+    final total = _int('total_minor');
+    final paid = _int('paid_minor');
+    final credit = _int('credit_minor');
+    final tax = _int('tax_minor');
+    final discount = _int('discount_minor');
+    final subtotal = data['subtotal_minor'] is num
+        ? _int('subtotal_minor')
+        : total + discount - tax;
+    final voided = ['void', 'voided'].contains(data['status']);
+    final settled = paid + credit;
+    final balance = voided ? 0 : (total - settled).clamp(0, total);
+    final progress = total <= 0
+        ? (voided ? 0.0 : 1.0)
+        : (settled / total).clamp(0.0, 1.0).toDouble();
+
+    final due = DateTime.tryParse(data['due_date']?.toString() ?? '');
+    final daysLeft = due == null
+        ? null
+        : DateUtils.dateOnly(due)
+            .difference(DateUtils.dateOnly(DateTime.now()))
+            .inDays;
+    final overdue = !voided && balance > 0 && daysLeft != null && daysLeft < 0;
+    final status = voided
+        ? 'voided'
+        : balance <= 0
+            ? 'paid'
+            : overdue
+                ? 'overdue'
+                : settled > 0
+                    ? 'partially_paid'
+                    : 'unpaid';
+    final accent = statusColor(status, dark: dark);
+    String days(int n) => '$n day${n == 1 ? '' : 's'}';
+    final (dueIcon, dueText) = voided
+        ? (CupertinoIcons.nosign, 'This invoice was voided')
+        : balance <= 0
+            ? (CupertinoIcons.checkmark_seal, 'Paid in full')
+            : daysLeft == null
+                ? (CupertinoIcons.calendar, 'No due date')
+                : daysLeft < 0
+                    ? (
+                        CupertinoIcons.exclamationmark_circle,
+                        'Overdue by ${days(-daysLeft)} · was due ${displayDate(due)}'
+                      )
+                    : daysLeft == 0
+                        ? (CupertinoIcons.clock, 'Due today')
+                        : (
+                            CupertinoIcons.calendar,
+                            'Due in ${days(daysLeft)} · ${displayDate(due)}'
+                          );
+
+    final number = data['invoice_number'] == null
+        ? 'Invoice'
+        : InvoiceHtml.number(data['invoice_number']);
+    final memberName = labels.member(data);
+    final packageName = labels.package(data);
+    final synced = invoice.syncState == 'synced';
+    final canAct = onOperation != null && access.finances;
+
+    final hero = Card(
+        child: Padding(
+            padding: EdgeInsets.all(phone ? 18 : 24),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                            color: accent.withValues(alpha: dark ? .18 : .1),
+                            borderRadius: BorderRadius.circular(14)),
+                        child: Icon(CupertinoIcons.doc_text,
+                            size: 24, color: accent)),
+                    const SizedBox(width: 14),
+                    Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          SelectableText(number,
+                              maxLines: 1,
+                              style: theme.textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 2),
+                          Text(memberName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium
+                                  ?.copyWith(color: scheme.onSurfaceVariant)),
+                        ])),
+                    const SizedBox(width: 8),
+                    StatusBadge(status),
+                  ]),
+                  const SizedBox(height: 24),
+                  Text(
+                      voided
+                          ? 'Invoice amount'
+                          : balance > 0
+                              ? 'Balance due'
+                              : 'Amount paid',
+                      style: theme.textTheme.labelLarge
+                          ?.copyWith(color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 4),
+                  SelectableText(money(balance > 0 ? balance : total),
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -.5,
+                          color: overdue ? accent : scheme.onSurface,
+                          decoration:
+                              voided ? TextDecoration.lineThrough : null)),
+                  const SizedBox(height: 16),
+                  Semantics(
+                      label:
+                          '${(progress * 100).round()} percent of the invoice settled',
+                      child: ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 8,
+                              color: voided
+                                  ? scheme.outline
+                                  : statusColor(
+                                      balance <= 0 ? 'paid' : 'partially_paid',
+                                      dark: dark),
+                              backgroundColor:
+                                  scheme.surfaceContainerHighest))),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                        child: Text(
+                            '${money(settled)} of ${money(total)} settled',
+                            style: theme.textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant))),
+                    Text('${(progress * 100).round()}%',
+                        style: theme.textTheme.labelMedium),
+                  ]),
+                  const SizedBox(height: 16),
+                  DecoratedBox(
+                      decoration: BoxDecoration(
+                          color: accent.withValues(alpha: dark ? .12 : .06),
+                          borderRadius: BorderRadius.circular(12)),
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          child: Row(children: [
+                            Icon(dueIcon, size: 18, color: accent),
+                            const SizedBox(width: 10),
+                            Expanded(
+                                child: Text(dueText,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                        color: accent,
+                                        fontWeight: FontWeight.w600))),
+                          ]))),
+                  if (canAct) ...[
+                    const SizedBox(height: 20),
+                    _InvoiceActions(
+                        phone: phone,
+                        enabled: synced,
+                        canPay: balance > 0 && !voided,
+                        onAction: (action) => onOperation!(action, invoice)),
+                    if (!synced) ...[
+                      const SizedBox(height: 8),
+                      Text('Actions become available once this invoice syncs.',
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                    ],
+                  ],
+                ])));
+
+    final discountReason = data['discount_reason']?.toString().trim() ?? '';
+    final summary = _InvoiceCard(
+        title: 'Amount summary',
+        child: Column(children: [
+          if (discount > 0 || subtotal != total)
+            _AmountRow('Subtotal', money(subtotal)),
+          if (discount > 0)
+            _AmountRow('Discount', '− ${money(discount)}',
+                note: discountReason.isEmpty ? null : discountReason),
+          if (tax > 0) _AmountRow('Tax', money(tax)),
+          _AmountRow('Invoice total', money(total), strong: true),
+          const Divider(height: 24),
+          _AmountRow(
+              'Payments received', paid > 0 ? '− ${money(paid)}' : money(0)),
+          if (credit > 0) _AmountRow('Credit applied', '− ${money(credit)}'),
+          const Divider(height: 24),
+          _AmountRow('Balance due', money(balance),
+              strong: true, color: balance > 0 && !voided ? accent : null),
+        ]));
+
+    final subscription =
+        labels.lookup('subscriptions', data['subscription_id']);
+    final start = displayDate(subscription['start_date']);
+    final endExclusive =
+        DateTime.tryParse(subscription['end_exclusive']?.toString() ?? '');
+    final details = _InvoiceCard(
+        title: 'Billing details',
+        child: Column(children: [
+          _InfoRow(CupertinoIcons.person, 'Billed to', memberName),
+          _InfoRow(CupertinoIcons.cube_box, 'Package', packageName),
+          if (start.isNotEmpty && endExclusive != null)
+            _InfoRow(CupertinoIcons.calendar, 'Membership period',
+                '$start – ${displayDate(endExclusive.subtract(const Duration(days: 1)))}'),
+          _InfoRow(CupertinoIcons.number, 'Invoice number', number),
+          if (displayDate(data['created_at']).isNotEmpty)
+            _InfoRow(CupertinoIcons.time, 'Issued on',
+                displayDate(data['created_at'])),
+          if (due != null)
+            _InfoRow(CupertinoIcons.calendar_badge_plus, 'Due date',
+                displayDate(due)),
+        ]));
+
+    final notes = data['notes']?.toString().trim() ?? '';
+    return SingleChildScrollView(
+        padding: EdgeInsets.all(phone ? 12 : 24),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (liveError)
+            const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: ErrorMessage(
+                    'Live updates are unavailable. Showing the last available details.')),
+          hero,
+          const SizedBox(height: 12),
+          LayoutBuilder(
+              builder: (context, box) => box.maxWidth >= 680
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                          Expanded(child: summary),
+                          const SizedBox(width: 12),
+                          Expanded(child: details),
+                        ])
+                  : Column(children: [
+                      summary,
+                      const SizedBox(height: 12),
+                      details,
+                    ])),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _InvoiceCard(
+                title: 'Notes',
+                child:
+                    SelectableText(notes, style: theme.textTheme.bodyMedium)),
+          ],
+          const SizedBox(height: 8),
+        ]));
+  }
+}
+
+class _InvoiceActions extends StatelessWidget {
+  const _InvoiceActions(
+      {required this.phone,
+      required this.enabled,
+      required this.canPay,
+      required this.onAction});
+  final bool phone, enabled, canPay;
+  final void Function(String action) onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    VoidCallback? run(String action) => enabled ? () => onAction(action) : null;
+    final pay = FilledButton.icon(
+        onPressed: run('pay'),
+        icon: const Icon(CupertinoIcons.creditcard, size: 18),
+        label: const Text('Record payment'));
+    final view = OutlinedButton.icon(
+        onPressed: run('invoice'),
+        icon: const Icon(CupertinoIcons.printer, size: 18),
+        label: const Text('View / print'));
+    final share = OutlinedButton.icon(
+        onPressed: run('share_document'),
+        icon: const Icon(CupertinoIcons.chat_bubble_text, size: 18),
+        label: const Text('WhatsApp'));
+    if (phone) {
+      // Full-width primary action, secondary actions side by side.
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (canPay) ...[pay, const SizedBox(height: 8)],
+        Row(children: [
+          Expanded(child: view),
+          const SizedBox(width: 8),
+          Expanded(child: share),
+        ]),
+      ]);
+    }
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      if (canPay) pay,
+      view,
+      share,
+    ]);
+  }
+}
+
+class _InvoiceCard extends StatelessWidget {
+  const _InvoiceCard({required this.title, required this.child});
+  final String title;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(title,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            child,
+          ])));
+}
+
+class _AmountRow extends StatelessWidget {
+  const _AmountRow(this.label, this.value,
+      {this.strong = false, this.color, this.note});
+  final String label, value;
+  final bool strong;
+  final Color? color;
+  final String? note;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style =
+        (strong ? theme.textTheme.titleSmall : theme.textTheme.bodyMedium)
+            ?.copyWith(
+                fontWeight: strong ? FontWeight.w700 : null,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()]);
+    return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(label,
+                    style: strong
+                        ? style
+                        : theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant)),
+                if (note != null)
+                  Text(note!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontStyle: FontStyle.italic)),
+              ])),
+          const SizedBox(width: 12),
+          SelectableText(value, style: style),
+        ]));
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow(this.icon, this.label, this.value);
+  final IconData icon;
+  final String label, value;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(label,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 2),
+                SelectableText(value,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w600)),
+              ])),
+        ]));
+  }
 }

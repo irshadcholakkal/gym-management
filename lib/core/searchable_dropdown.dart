@@ -141,7 +141,75 @@ class SearchablePopupButton<T extends Object> extends StatelessWidget {
   }
 }
 
+/// Lists with more options than this open a searchable picker; shorter lists
+/// open as a plain dropdown menu, where a search box would only get in the way.
+const searchableOptionThreshold = 8;
+
 Future<T?> _pickOption<T extends Object>(
+  BuildContext context, {
+  required String title,
+  required List<SearchableOption<T>> items,
+  required T? selected,
+}) {
+  if (items.length <= searchableOptionThreshold) {
+    return _showMenuOptions(context, items: items, selected: selected);
+  }
+  return _showSearchOptions(
+    context,
+    title: title,
+    items: items,
+    selected: selected,
+  );
+}
+
+Future<T?> _showMenuOptions<T extends Object>(
+  BuildContext context, {
+  required List<SearchableOption<T>> items,
+  required T? selected,
+}) {
+  final box = context.findRenderObject() as RenderBox;
+  final overlay =
+      Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+  final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+  final bottomRight =
+      box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay);
+  final width = box.size.width;
+
+  return showMenu<T>(
+    context: context,
+    position: RelativeRect.fromRect(
+      Rect.fromPoints(
+        Offset(topLeft.dx, bottomRight.dy),
+        Offset(bottomRight.dx, bottomRight.dy),
+      ),
+      Offset.zero & overlay.size,
+    ),
+    constraints: BoxConstraints(
+      minWidth: width < 160 ? 160 : width,
+      maxWidth: width < 320 ? 320 : width,
+    ),
+    initialValue: selected,
+    items: [
+      for (final item in items)
+        PopupMenuItem<T>(
+          value: item.value,
+          enabled: item.enabled && item.value != null,
+          child: Row(
+            children: [
+              Expanded(child: item.child ?? Text(item.label)),
+              if (item.value != null && item.value == selected)
+                const Padding(
+                  padding: EdgeInsets.only(left: 8),
+                  child: Icon(Icons.check, size: 18),
+                ),
+            ],
+          ),
+        ),
+    ],
+  );
+}
+
+Future<T?> _showSearchOptions<T extends Object>(
   BuildContext context, {
   required String title,
   required List<SearchableOption<T>> items,
