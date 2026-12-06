@@ -35,7 +35,22 @@ declare
      || 'else update public.subscriptions set status=''paused'' where id=s.id; end if;'],
     ['if used_days+p_date-pause.start_date>s.pause_allowance and not public.can_administer(p_gym) then raise exception ''Pause allowance exceeded; administrator approval required''; end if;',
      'if pause.intended_resume_date is not null and p_date>pause.intended_resume_date then p_date=pause.intended_resume_date; end if; '
-     || 'if used_days+p_date-pause.start_date>s.pause_allowance and not public.can_administer(p_gym) then p_date=pause.start_date+greatest(0,s.pause_allowance-used_days); end if;']
+     || 'if used_days+p_date-pause.start_date>s.pause_allowance and not public.can_administer(p_gym) then p_date=pause.start_date+greatest(0,s.pause_allowance-used_days); end if;'],
+    -- Change the length of the current pause (correct a mistake, or shorten
+    -- or lengthen it within the allowance). p_days is the new total length.
+    ['elsif p_action=''extend'' then',
+     'elsif p_action=''edit_pause'' then '
+     || 'if s.status<>''paused'' then raise exception ''Membership is not paused''; end if; '
+     || 'select * into strict pause from public.subscription_pauses where gym_id=p_gym and subscription_id=s.id and resume_date is null for update; '
+     || 'select coalesce(sum(resume_date-start_date),0)::int into used_days from public.subscription_pauses where gym_id=p_gym and subscription_id=s.id and resume_date is not null; '
+     || 'if p_days<=0 then raise exception ''A pause must last at least 1 day''; end if; '
+     || 'if p_days>s.pause_allowance-used_days and not public.can_administer(p_gym) then '
+     || 'raise exception ''This pause is longer than the % pause days left'', s.pause_allowance-used_days; end if; '
+     || 'if pause.start_date+p_days<=today then '
+     || 'update public.subscription_pauses set intended_resume_date=pause.start_date+p_days,resume_date=pause.start_date+p_days,resumed_by=auth.uid(),updated_at=now(),version=version+1 where id=pause.id; '
+     || 'update public.subscriptions set status=case when public.effective_subscription_end(p_gym,s.id,today)<=today then ''expired'' else ''active'' end where id=s.id; '
+     || 'else update public.subscription_pauses set intended_resume_date=pause.start_date+p_days,updated_at=now(),version=version+1 where id=pause.id; end if; '
+     || 'elsif p_action=''extend'' then']
   ];
   i int;
 begin

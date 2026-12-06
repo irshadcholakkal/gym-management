@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
-import '../../core/searchable_dropdown.dart';
 import '../../core/database/database.dart';
 import '../auth/domain/access.dart';
 import 'domain/membership_status.dart';
@@ -62,20 +61,21 @@ class MembershipActions extends StatelessWidget {
             button('pause', 'Pause membership', CupertinoIcons.pause_circle),
           if (status == 'paused')
             button('resume', 'Resume membership', CupertinoIcons.play_circle),
+          if (status == 'paused')
+            button('edit_pause', 'Change pause', CupertinoIcons.pencil),
           if (access.canOpen(WorkspaceSection.payments))
             button('invoices', 'View invoices', CupertinoIcons.doc_text),
           button(
               'whatsapp', 'WhatsApp message', CupertinoIcons.chat_bubble_text),
           if (more.isNotEmpty)
-            SearchablePopupButton<String>(
+            PopupMenuButton<String>(
                 enabled: enabled,
                 tooltip: 'More membership options',
                 onSelected: (action) => onAction(action, record),
-                items: [
+                itemBuilder: (_) => [
                   for (final (action, label, icon) in more)
-                    SearchableOption(
+                    PopupMenuItem<String>(
                         value: action,
-                        label: label,
                         enabled: action != 'delete' ||
                             (paymentHistoryLoaded && !hasPaymentHistory),
                         child: ListTile(

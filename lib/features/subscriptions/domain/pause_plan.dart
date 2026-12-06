@@ -46,6 +46,27 @@ class PausePlan {
   DateTime? get currentLastDay =>
       endExclusive?.subtract(const Duration(days: 1));
 
+  /// Planned length of the open pause, if it has a planned resume date.
+  int? get openPlannedDays {
+    final start = day(open?['start_date']);
+    final planned = day(open?['intended_resume_date']);
+    return start == null || planned == null
+        ? null
+        : planned.difference(start).inDays;
+  }
+
+  /// Changing the open pause to last [days] days in total: the new resume
+  /// day and the new last valid membership day.
+  ({DateTime resumeOn, DateTime lastDay})? changeOpenPause(int days) {
+    final start = day(open?['start_date']), end = endExclusive;
+    if (start == null || end == null || days <= 0) return null;
+    final base = end.subtract(Duration(days: openPlannedDays ?? 0));
+    return (
+      resumeOn: start.add(Duration(days: days)),
+      lastDay: base.add(Duration(days: days - 1)),
+    );
+  }
+
   /// For resuming the open pause on [resumeOn]: the pause days that count
   /// and the resulting last valid day.
   ({DateTime resumeOn, int days, DateTime lastDay})? resume(

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:gym_saas/core/searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:printing/printing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:uuid/uuid.dart';
 
 import '../features/payments/domain/money.dart';
@@ -80,6 +81,31 @@ class _PauseSummary extends StatelessWidget {
       }
       if (plan.remaining <= 0) {
         warning = 'All ${plan.allowance} pause days have been used.';
+      }
+    } else if (action == 'edit_pause') {
+      final open = plan.open;
+      if (open != null) {
+        lines.add(('Paused since', displayDate(open['start_date'])));
+      }
+      if (plan.openPlannedDays case final planned?) {
+        lines.add(('Current pause length', '$planned days'));
+      }
+      if (plan.currentLastDay case final current?) {
+        lines.add(('Current expiry date', _d(current)));
+      }
+      final n = days;
+      if (n != null && n > 0 && n <= plan.remaining) {
+        if (plan.changeOpenPause(n) case final change?) {
+          lines.add(('New resume date', _d(change.resumeOn)));
+          lines.add(('New expiry date', _d(change.lastDay)));
+        }
+      }
+      final pauseStart = PausePlan.day(open?['start_date']);
+      if (pauseStart != null && plan.remaining > 0) {
+        lines.add((
+          'Maximum pause end date',
+          _d(pauseStart.add(Duration(days: plan.remaining - 1)))
+        ));
       }
     } else if (action == 'resume' && start != null) {
       final open = plan.open;
@@ -209,7 +235,12 @@ Future<void> showServerOperation(
       extraDays = TextEditingController(text: '0'),
       pauseDays = TextEditingController();
   final pausePlan = PausePlan(values, pauses);
-  pauseDays.text = '${pausePlan.remaining}';
+  final todayText = date.text;
+  // Pause: default to all days left. Change pause: the current length.
+  String defaultPauseDays(String action) => action == 'edit_pause'
+      ? '${pausePlan.openPlannedDays ?? ''}'
+      : '${pausePlan.remaining}';
+  pauseDays.text = defaultPauseDays(initialAction ?? '');
   // Pending balance of the invoice being paid. The amount field starts with
   // it so a full payment needs no typing; staff can change it for a partial one.
   final outstandingMinor = type == 'pay'
@@ -509,7 +540,9 @@ Future<void> showServerOperation(
                     SizedBox(height: 14),
                   ],
                   if (type == 'subscribe' ||
-                      (type == 'transition' && action != 'cancel'))
+                      (type == 'transition' &&
+                          action != 'cancel' &&
+                          action != 'edit_pause'))
                     CalendarClockField(
                       controller: date,
                       enabled: !attempted,
@@ -522,10 +555,34 @@ Future<void> showServerOperation(
                                   : 'Effective date',
                       validator: (v) {
                         final parsed = DateTime.tryParse(v ?? '');
-                        return parsed == null ||
-                                parsed.toIso8601String().substring(0, 10) != v
-                            ? 'Enter a valid calendar date'
-                            : null;
+                        if (parsed == null ||
+                            parsed.toIso8601String().substring(0, 10) != v) {
+                          return 'Enter a valid calendar date';
+                        }
+                        if (type != 'transition') return null;
+                        if (v!.compareTo(todayText) > 0) {
+                          return 'Choose today or an earlier date';
+                        }
+                        final start = values['start_date']?.toString();
+                        if (start != null && v.compareTo(start) < 0) {
+                          return 'This is before the membership started (${displayDate(start)})';
+                        }
+                        if (v.compareTo(todayText) < 0 &&
+                            !repo.access.administer) {
+                          return 'Only an administrator can choose a past date';
+                        }
+                        if (action == 'pause' &&
+                            pausePlan.endExclusive != null &&
+                            !parsed.isBefore(pausePlan.endExclusive!)) {
+                          return 'The membership has ended by this date';
+                        }
+                        final open = PausePlan.day(pausePlan.open?['start_date']);
+                        if (action == 'resume' &&
+                            open != null &&
+                            parsed.isBefore(open)) {
+                          return 'This is before the pause started (${displayDate(pausePlan.open!['start_date'])})';
+                        }
+                        return null;
                       },
                     ),
                   if (type == 'transition') ...[
@@ -538,39 +595,54 @@ Future<void> showServerOperation(
                               const Icon(CupertinoIcons.slider_horizontal_3)),
                       items: [
                         for (final a in [
-                          if (values['status'] == 'paused')
-                            'resume'
-                          else if (['active', 'expired']
+                          if (values['status'] == 'paused') ...[
+                            'resume',
+                            'edit_pause',
+                          ] else if (['active', 'expired']
                               .contains(values['status']))
                             'pause',
                           if (repo.access.administer) ...['extend', 'cancel'],
                         ])
                           SearchableOption(
                             value: a,
-                            label: displayLabel(a),
+                            label: a == 'edit_pause'
+                                ? 'Change pause length'
+                                : displayLabel(a),
                           ),
                       ],
                       onChanged: attempted || initialAction != null
                           ? null
-                          : (v) => update(() => action = v!),
+                          : (v) => update(() {
+                                action = v!;
+                                pauseDays.text = defaultPauseDays(action);
+                                if (action == 'edit_pause') {
+                                  date.text = todayText;
+                                }
+                              }),
                     ),
-                    if (action == 'pause') ...[
+                    if (action == 'pause' || action == 'edit_pause') ...[
                       SizedBox(height: 14),
                       TextFormField(
                         controller: pauseDays,
-                        enabled: !attempted && pausePlan.remaining > 0,
+                        enabled: !attempted &&
+                            (action == 'edit_pause' ||
+                                pausePlan.remaining > 0),
                         autovalidateMode: AutovalidateMode.onUserInteraction,
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          labelText: 'Pause for (days)',
+                          labelText: action == 'edit_pause'
+                              ? 'Total pause length (days)'
+                              : 'Pause for (days)',
                           prefixIcon: const Icon(CupertinoIcons.pause_circle),
-                          helperText:
-                              'Use part of the allowance now and the rest later, or all of it at once.',
+                          helperText: action == 'edit_pause'
+                              ? 'Counted from the day the pause started. Shorten or lengthen it within the allowance.'
+                              : 'Use part of the allowance now and the rest later, or all of it at once.',
                           helperMaxLines: 2,
                         ),
                         validator: (v) {
                           final days = int.tryParse(v?.trim() ?? '');
-                          if (pausePlan.remaining <= 0) {
+                          if (pausePlan.remaining <= 0 &&
+                              action == 'pause') {
                             return 'No pause days are left for this membership';
                           }
                           if (days == null || days <= 0) {
@@ -583,7 +655,7 @@ Future<void> showServerOperation(
                         },
                       ),
                     ],
-                    if (action == 'pause' || action == 'resume') ...[
+                    if (['pause', 'resume', 'edit_pause'].contains(action)) ...[
                       SizedBox(height: 14),
                       ListenableBuilder(
                         listenable: Listenable.merge([date, pauseDays]),
@@ -835,7 +907,7 @@ Future<void> showServerOperation(
                             operation,
                             days: action == 'extend'
                                 ? int.parse(amount.text)
-                                : action == 'pause'
+                                : action == 'pause' || action == 'edit_pause'
                                     ? int.parse(pauseDays.text.trim())
                                     : 0,
                           );
@@ -896,7 +968,11 @@ Future<void> showServerOperation(
                             failure is StateError) {
                           attempted = false;
                         }
-                        error = operationErrorMessage(failure);
+                        error = type == 'transition' &&
+                                failure is PostgrestException &&
+                                failure.code == '23P01'
+                            ? 'This change would run into the member\'s next membership. Shorten the pause, or change the next membership first.'
+                            : operationErrorMessage(failure);
                       });
                     }
                   },
@@ -911,7 +987,7 @@ Future<void> showServerOperation(
                               : 'Create membership',
                           'pay': 'Record payment',
                           'invite': 'Send invitation',
-                          'transition': '${displayLabel(action)} membership',
+                          'transition': action == 'edit_pause' ? 'Change pause' : '${displayLabel(action)} membership',
                         }[type]!,
             ),
           ),

@@ -256,7 +256,7 @@ Future<void> openRecordDetails(
                 } else if (action == 'delete' || action == 'restore') {
                   showMembershipDeletion(context, target,
                       restore: action == 'restore');
-                } else if (['pause', 'resume', 'extend', 'cancel']
+                } else if (['pause', 'resume', 'edit_pause', 'extend', 'cancel']
                     .contains(action)) {
                   showServerOperation(context, 'transition',
                       record: target, initialAction: action);

@@ -164,12 +164,14 @@ class _MembershipHistoryState extends State<MembershipHistory> {
           'extend' => CupertinoIcons.calendar_badge_plus,
           'cancel' => CupertinoIcons.xmark_circle,
           'plan_change' => CupertinoIcons.arrow_2_squarepath,
+          'edit_pause' => CupertinoIcons.pencil,
           _ => CupertinoIcons.doc_text,
         },
         title: switch (action) {
           'extend' => days > 0 ? 'Extended by $days days' : 'Extended',
           'cancel' => 'Cancelled',
           'plan_change' => 'Package changed',
+          'edit_pause' => 'Pause length changed',
           _ => displayLabel(action),
         },
         subtitle: _join([
