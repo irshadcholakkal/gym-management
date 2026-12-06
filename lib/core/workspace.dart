@@ -10,6 +10,7 @@ import '../features/receipts/presentation/receipt_preview.dart';
 import '../features/receipts/data/receipt_design_repository.dart';
 import '../features/receipts/domain/receipt_html.dart';
 import '../features/receipts/domain/invoice_html.dart';
+import '../features/receipts/domain/document_whatsapp.dart';
 import '../features/receipts/data/invoice_document_repository.dart';
 import '../features/employees/employee_access.dart';
 import '../features/install/install_app_card.dart';
@@ -95,7 +96,15 @@ Future<void> shareDocumentWhatsApp(
     final title = invoice
         ? InvoiceHtml.number(document['invoice_number'])
         : 'Receipt-${document['receipt_number']}';
-    if (!await shareReceiptHtmlPdf(html, title)) {
+    final snapshot = document['snapshot'] is Map
+        ? document['snapshot'] as Map
+        : const <String, dynamic>{};
+    final message = document['snapshot'] is Map
+        ? documentWhatsAppMessage(document, invoice: invoice)
+        : '';
+    final phone = whatsappPhone(snapshot['member_phone']?.toString() ?? '');
+    if (!await shareReceiptHtmlPdf(html, title,
+        message: message, phone: phone ?? '')) {
       throw const FormatException(
           'HTML PDF sharing is unavailable on this device. Open GymPro in your browser to share or download the PDF.');
     }

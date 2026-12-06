@@ -33,7 +33,7 @@
     overlay.append(toolbar,frame);document.body.append(overlay);print.focus();
   };
 
-  window.gymproReceiptSharePdf = async (html, title) => {
+  window.gymproReceiptSharePdf = async (html, title, message = '', phone = '') => {
     window.gymproReceiptPreview(html, title);
     const overlay = document.getElementById('gympro-receipt-preview');
     const toolbar = overlay.firstElementChild;
@@ -76,27 +76,43 @@
       if (!overlay.isConnected) return;
       const filename = (title.replace(/[^a-z0-9_-]+/gi, '-') || 'document') + '.pdf';
       const file = new File([blob], filename, { type: 'application/pdf' });
-      const canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] });
+      const shareData = message ? { files: [file], title, text: message } : { files: [file], title };
+      const canShare = !!navigator.share && !!navigator.canShare?.(shareData);
+      // Keep the details on the clipboard too, in case the chosen app drops
+      // the text that accompanies a file.
+      const copyMessage = async () => {
+        if (!message) return false;
+        try { await navigator.clipboard.writeText(message); return true; } catch (_) { return false; }
+      };
       status.textContent = canShare
-        ? 'PDF ready. Choose WhatsApp, then select the member.'
-        : 'PDF ready. Download it and attach it in WhatsApp.';
+        ? 'PDF ready. Choose WhatsApp, then select the member. The details are sent with the PDF.'
+        : 'PDF ready. It will download and WhatsApp will open with the details. Attach the PDF in the chat.';
       const download = () => {
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = url; link.download = filename; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       };
+      const downloadAndOpenWhatsApp = async () => {
+        download();
+        const copied = await copyMessage();
+        const target = 'https://wa.me/' + (phone || '') + (message ? '?text=' + encodeURIComponent(message) : '');
+        window.open(target, '_blank', 'noopener');
+        status.textContent = 'PDF downloaded as ' + filename + '. Attach it in the WhatsApp chat' +
+          (copied ? ' (details also copied to the clipboard).' : '.');
+      };
       const button = document.createElement('button');
-      button.textContent = canShare ? 'Share PDF via WhatsApp' : 'Download PDF';
+      button.textContent = canShare ? 'Share PDF via WhatsApp' : 'Download PDF & open WhatsApp';
       button.style.cssText = 'padding:10px 14px;min-height:44px;border:0;border-radius:10px;background:#167a43;color:white;cursor:pointer';
       button.onclick = async () => {
-        if (!canShare) { download(); return; }
+        if (!canShare) { await downloadAndOpenWhatsApp(); return; }
+        await copyMessage();
         try {
-          await navigator.share({ files: [file], title });
+          await navigator.share(shareData);
         } catch (error) {
           if (error.name !== 'AbortError') {
             status.textContent = 'Sharing is unavailable. Download the PDF and attach it in WhatsApp.';
-            button.textContent = 'Download PDF'; button.onclick = download;
+            button.textContent = 'Download PDF & open WhatsApp'; button.onclick = downloadAndOpenWhatsApp;
           }
         }
       };
