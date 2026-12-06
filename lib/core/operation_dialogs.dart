@@ -46,112 +46,232 @@ class _PauseSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final lines = <(String, String)>[
-      ('Pause allowance',
-          '${plan.allowance} days · ${plan.used} used · ${plan.remaining} left'),
-    ];
-    String? warning;
-    final start = date;
+    final rows = <(IconData, String, String)>[];
+    DateTime? current = plan.currentLastDay, updated;
+    String? latest, warning;
+    final start = date, n = days;
+    final valid = n != null && n > 0 && n <= plan.remaining;
+
     if (action == 'pause' && start != null) {
       final maxLast = plan.maxPauseLastDay(start);
-      final n = days;
       if (maxLast != null) {
-        lines.add(('Maximum pause end date', _d(maxLast)));
+        rows.add((
+          CupertinoIcons.timer,
+          'Maximum allowed',
+          '${plan.remaining} days · until ${_d(maxLast)}'
+        ));
       }
-      if (n != null && n > 0 && n <= plan.remaining) {
+      if (valid) {
         final last = start.add(Duration(days: n - 1));
-        lines.add(('This pause', '${_d(start)} to ${_d(last)} ($n days)'));
-        lines.add(('Resumes on', _d(last.add(const Duration(days: 1)))));
+        rows.add((
+          CupertinoIcons.pause_circle,
+          'Paused',
+          '${_d(start)} – ${_d(last)} ($n ${n == 1 ? 'day' : 'days'})'
+        ));
+        rows.add((
+          CupertinoIcons.play_circle,
+          'Resumes on',
+          _d(last.add(const Duration(days: 1)))
+        ));
+        updated = plan.lastDayAfterPause(n);
       }
-      if (plan.currentLastDay case final current?) {
-        lines.add(('Current expiry date', _d(current)));
-        if (n != null && n > 0 && n <= plan.remaining) {
-          lines.add(('New expiry date', _d(plan.lastDayAfterPause(n)!)));
-        }
-        if (maxLast != null) {
-          lines.add((
-            'Latest possible expiry',
-            _d(plan.lastDayAfterPause(plan.remaining)!)
-          ));
-        }
-        if (!start.isBefore(plan.endExclusive!)) {
-          warning = 'The pause must start on or before ${_d(current)}.';
-        }
+      if (maxLast != null && (!valid || n < plan.remaining)) {
+        latest = plan.lastDayAfterPause(plan.remaining) == null
+            ? null
+            : _d(plan.lastDayAfterPause(plan.remaining)!);
+      }
+      if (n != null && n > plan.remaining && plan.remaining > 0) {
+        warning = 'Only ${plan.remaining} pause days are left.';
+      }
+      if (current != null && !start.isBefore(plan.endExclusive!)) {
+        warning = 'The pause must start on or before ${_d(current)}.';
       }
       if (plan.remaining <= 0) {
         warning = 'All ${plan.allowance} pause days have been used.';
       }
     } else if (action == 'edit_pause') {
       final open = plan.open;
+      final pauseStart = PausePlan.day(open?['start_date']);
       if (open != null) {
-        lines.add(('Paused since', displayDate(open['start_date'])));
+        rows.add((
+          CupertinoIcons.pause_circle,
+          'Paused since',
+          displayDate(open['start_date'])
+        ));
       }
       if (plan.openPlannedDays case final planned?) {
-        lines.add(('Current pause length', '$planned days'));
+        rows.add((CupertinoIcons.clock, 'Current length', '$planned days'));
       }
-      if (plan.currentLastDay case final current?) {
-        lines.add(('Current expiry date', _d(current)));
-      }
-      final n = days;
-      if (n != null && n > 0 && n <= plan.remaining) {
-        if (plan.changeOpenPause(n) case final change?) {
-          lines.add(('New resume date', _d(change.resumeOn)));
-          lines.add(('New expiry date', _d(change.lastDay)));
-        }
-      }
-      final pauseStart = PausePlan.day(open?['start_date']);
       if (pauseStart != null && plan.remaining > 0) {
-        lines.add((
-          'Maximum pause end date',
-          _d(pauseStart.add(Duration(days: plan.remaining - 1)))
+        rows.add((
+          CupertinoIcons.timer,
+          'Maximum allowed',
+          '${plan.remaining} days · until ${_d(pauseStart.add(Duration(days: plan.remaining - 1)))}'
         ));
+      }
+      if (valid) {
+        if (plan.changeOpenPause(n) case final change?) {
+          rows.add(
+              (CupertinoIcons.play_circle, 'Resumes on', _d(change.resumeOn)));
+          updated = change.lastDay;
+        }
       }
     } else if (action == 'resume' && start != null) {
       final open = plan.open;
       if (open != null) {
-        lines.add(('Paused since', displayDate(open['start_date'])));
+        rows.add((
+          CupertinoIcons.pause_circle,
+          'Paused since',
+          displayDate(open['start_date'])
+        ));
         if (open['intended_resume_date'] != null) {
-          lines.add(('Planned resume date',
-              displayDate(open['intended_resume_date'])));
+          rows.add((
+            CupertinoIcons.calendar,
+            'Planned resume',
+            displayDate(open['intended_resume_date'])
+          ));
         }
       }
       if (plan.resume(start, administrator: administrator) case final r?) {
-        lines.add(('Pause days counted', '${r.days}'));
-        lines.add(('New expiry date', _d(r.lastDay)));
+        rows.add((CupertinoIcons.clock, 'Pause days counted', '${r.days}'));
+        updated = r.lastDay;
         if (r.resumeOn != start) {
           warning =
               'The pause cannot run past ${_d(r.resumeOn)}, so the membership resumes on that day.';
         }
       }
     }
+
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final muted =
+        theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    final allowance = plan.allowance;
+    final shift = current != null && updated != null
+        ? updated.difference(current).inDays
+        : 0;
+
+    Widget row(IconData icon, String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, size: 18, color: scheme.onSurfaceVariant),
+            const SizedBox(width: 10),
+            Expanded(child: Text(label, style: muted)),
+            const SizedBox(width: 12),
+            Flexible(
+                flex: 2,
+                child: Text(value,
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w600))),
+          ]),
+        );
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: theme.colorScheme.secondaryContainer,
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final (label, value) in lines)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text.rich(TextSpan(children: [
-                TextSpan(text: '$label: '),
-                TextSpan(
-                    text: value,
-                    style: TextStyle(
-                        fontWeight: label.startsWith('New expiry')
-                            ? FontWeight.w700
-                            : FontWeight.w500)),
-              ])),
+          // Allowance: what is left at a glance.
+          Row(children: [
+            Text('Pause allowance', style: theme.textTheme.titleSmall),
+            const Spacer(),
+            Text.rich(TextSpan(children: [
+              TextSpan(
+                  text: '${plan.remaining}',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color:
+                          plan.remaining > 0 ? scheme.primary : scheme.error)),
+              TextSpan(text: ' of $allowance days left', style: muted),
+            ])),
+          ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              minHeight: 6,
+              value: allowance <= 0 ? 1 : plan.used / allowance,
+              backgroundColor: scheme.primary.withValues(alpha: 0.12),
             ),
+          ),
+          const SizedBox(height: 4),
+          Text('${plan.used} used in earlier pauses', style: muted),
+          if (rows.isNotEmpty) ...[
+            const Divider(height: 24),
+            for (final (icon, label, value) in rows) row(icon, label, value),
+          ],
+          if (current != null) ...[
+            const Divider(height: 24),
+            // Expiry before and after, so the effect is obvious.
+            Row(children: [
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text('Current expiry', style: muted),
+                    const SizedBox(height: 2),
+                    Text(_d(current),
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                            decoration: updated != null
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: updated != null
+                                ? scheme.onSurfaceVariant
+                                : null)),
+                  ])),
+              if (updated != null) ...[
+                Icon(CupertinoIcons.arrow_right,
+                    size: 18, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                      Text('New expiry', style: muted),
+                      const SizedBox(height: 2),
+                      Text(_d(updated),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: scheme.primary)),
+                      if (shift != 0)
+                        Text('${shift > 0 ? '+' : ''}$shift days',
+                            style: muted?.copyWith(color: scheme.primary)),
+                    ])),
+              ],
+            ]),
+            if (latest != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                  'Using all ${plan.remaining} days would extend it to $latest.',
+                  style: muted),
+            ],
+          ],
           if (warning != null) ...[
-            const SizedBox(height: 6),
-            Text(warning,
-                style: TextStyle(color: theme.colorScheme.error)),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: scheme.errorContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child:
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(CupertinoIcons.exclamationmark_triangle,
+                    size: 18, color: scheme.onErrorContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(warning,
+                        style: TextStyle(color: scheme.onErrorContainer))),
+              ]),
+            ),
           ],
         ],
       ),
@@ -373,7 +493,8 @@ Future<void> showServerOperation(
                         for (final r in members)
                           SearchableOption(
                             value: r.id,
-                            label: memberNameWithId(jsonDecode(r.payload) as Map),
+                            label:
+                                memberNameWithId(jsonDecode(r.payload) as Map),
                           ),
                       ],
                       onChanged: attempted || renewal
@@ -396,7 +517,8 @@ Future<void> showServerOperation(
                         ))
                           SearchableOption(
                             value: r.id,
-                            label: (jsonDecode(r.payload) as Map)['name'] as String,
+                            label: (jsonDecode(r.payload) as Map)['name']
+                                as String,
                           ),
                       ],
                       onChanged:
@@ -539,54 +661,7 @@ Future<void> showServerOperation(
                       ),
                     SizedBox(height: 14),
                   ],
-                  if (type == 'subscribe' ||
-                      (type == 'transition' &&
-                          action != 'cancel' &&
-                          action != 'edit_pause'))
-                    CalendarClockField(
-                      controller: date,
-                      enabled: !attempted,
-                      label: type == 'subscribe'
-                          ? '3. Start date'
-                          : action == 'pause'
-                              ? 'Pause starts on'
-                              : action == 'resume'
-                                  ? 'Resume on'
-                                  : 'Effective date',
-                      validator: (v) {
-                        final parsed = DateTime.tryParse(v ?? '');
-                        if (parsed == null ||
-                            parsed.toIso8601String().substring(0, 10) != v) {
-                          return 'Enter a valid calendar date';
-                        }
-                        if (type != 'transition') return null;
-                        if (v!.compareTo(todayText) > 0) {
-                          return 'Choose today or an earlier date';
-                        }
-                        final start = values['start_date']?.toString();
-                        if (start != null && v.compareTo(start) < 0) {
-                          return 'This is before the membership started (${displayDate(start)})';
-                        }
-                        if (v.compareTo(todayText) < 0 &&
-                            !repo.access.administer) {
-                          return 'Only an administrator can choose a past date';
-                        }
-                        if (action == 'pause' &&
-                            pausePlan.endExclusive != null &&
-                            !parsed.isBefore(pausePlan.endExclusive!)) {
-                          return 'The membership has ended by this date';
-                        }
-                        final open = PausePlan.day(pausePlan.open?['start_date']);
-                        if (action == 'resume' &&
-                            open != null &&
-                            parsed.isBefore(open)) {
-                          return 'This is before the pause started (${displayDate(pausePlan.open!['start_date'])})';
-                        }
-                        return null;
-                      },
-                    ),
                   if (type == 'transition') ...[
-                    SizedBox(height: 14),
                     SearchableDropdownFormField<String>(
                       initialValue: action,
                       decoration: InputDecoration(
@@ -620,13 +695,65 @@ Future<void> showServerOperation(
                                 }
                               }),
                     ),
+                  ],
+                  if (type == 'subscribe' ||
+                      (type == 'transition' &&
+                          action != 'cancel' &&
+                          action != 'edit_pause')) ...[
+                    if (type == 'transition') SizedBox(height: 14),
+                    CalendarClockField(
+                      controller: date,
+                      enabled: !attempted,
+                      label: type == 'subscribe'
+                          ? '3. Start date'
+                          : action == 'pause'
+                              ? 'Pause starts on'
+                              : action == 'resume'
+                                  ? 'Resume on'
+                                  : 'Effective date',
+                      validator: (v) {
+                        final parsed = DateTime.tryParse(v ?? '');
+                        if (parsed == null ||
+                            parsed.toIso8601String().substring(0, 10) != v) {
+                          return 'Enter a valid calendar date';
+                        }
+                        if (type != 'transition') return null;
+                        if (v!.compareTo(todayText) > 0) {
+                          return 'Choose today or an earlier date';
+                        }
+                        final start = values['start_date']?.toString();
+                        if (start != null && v.compareTo(start) < 0) {
+                          return 'This is before the membership started (${displayDate(start)})';
+                        }
+                        if (v.compareTo(todayText) < 0 &&
+                            !repo.access.administer) {
+                          return 'Only an administrator can choose a past date';
+                        }
+                        if (action == 'pause' &&
+                            pausePlan.endExclusive != null &&
+                            !parsed.isBefore(pausePlan.endExclusive!)) {
+                          return 'The membership has ended by this date';
+                        }
+                        final open =
+                            PausePlan.day(pausePlan.open?['start_date']);
+                        if (action == 'resume' &&
+                            open != null &&
+                            parsed.isBefore(open)) {
+                          return 'This is before the pause started (${displayDate(pausePlan.open!['start_date'])})';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                  if (type == 'transition') ...[
+                    // Order: what to do, when, for how long, then the
+                    // resulting dates right below.
                     if (action == 'pause' || action == 'edit_pause') ...[
                       SizedBox(height: 14),
                       TextFormField(
                         controller: pauseDays,
                         enabled: !attempted &&
-                            (action == 'edit_pause' ||
-                                pausePlan.remaining > 0),
+                            (action == 'edit_pause' || pausePlan.remaining > 0),
                         autovalidateMode: AutovalidateMode.onUserInteraction,
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
@@ -641,8 +768,7 @@ Future<void> showServerOperation(
                         ),
                         validator: (v) {
                           final days = int.tryParse(v?.trim() ?? '');
-                          if (pausePlan.remaining <= 0 &&
-                              action == 'pause') {
+                          if (pausePlan.remaining <= 0 && action == 'pause') {
                             return 'No pause days are left for this membership';
                           }
                           if (days == null || days <= 0) {
@@ -654,6 +780,31 @@ Future<void> showServerOperation(
                           return null;
                         },
                       ),
+                      if (!attempted && pausePlan.remaining > 0) ...[
+                        SizedBox(height: 10),
+                        ListenableBuilder(
+                          listenable: pauseDays,
+                          builder: (context, _) => Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final n in {
+                                ...[7, 14, 30]
+                                    .where((n) => n < pausePlan.remaining),
+                                pausePlan.remaining,
+                              })
+                                ChoiceChip(
+                                  label: Text(n == pausePlan.remaining
+                                      ? 'All $n days'
+                                      : '$n days'),
+                                  selected:
+                                      int.tryParse(pauseDays.text.trim()) == n,
+                                  onSelected: (_) => pauseDays.text = '$n',
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                     if (['pause', 'resume', 'edit_pause'].contains(action)) ...[
                       SizedBox(height: 14),
@@ -893,9 +1044,8 @@ Future<void> showServerOperation(
                             discountReason: repo.access.canDiscount
                                 ? discountReason.text.trim()
                                 : '',
-                            extraDays: repo.access.canDiscount
-                                ? extraDaysValue()
-                                : 0,
+                            extraDays:
+                                repo.access.canDiscount ? extraDaysValue() : 0,
                           );
                         case 'transition':
                           await operations.transition(
@@ -942,7 +1092,8 @@ Future<void> showServerOperation(
                           )),
                         );
                       }
-                      if (receipt != null && parentContext.mounted &&
+                      if (receipt != null &&
+                          parentContext.mounted &&
                           repo.access.canOpen(WorkspaceSection.receipts)) {
                         final finalized = receipt;
                         await Navigator.of(parentContext).push(
@@ -987,7 +1138,9 @@ Future<void> showServerOperation(
                               : 'Create membership',
                           'pay': 'Record payment',
                           'invite': 'Send invitation',
-                          'transition': action == 'edit_pause' ? 'Change pause' : '${displayLabel(action)} membership',
+                          'transition': action == 'edit_pause'
+                              ? 'Change pause'
+                              : '${displayLabel(action)} membership',
                         }[type]!,
             ),
           ),
