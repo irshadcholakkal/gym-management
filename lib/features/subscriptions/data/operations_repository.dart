@@ -21,6 +21,7 @@ abstract interface class OperationsRepository {
     String operation, {
     int discountMinor = 0,
     String discountReason = '',
+    int extraDays = 0,
   });
   Future<Map<String, dynamic>> pay(
     String invoice,
@@ -176,9 +177,12 @@ class SupabaseOperationsRepository implements OperationsRepository {
     String operation, {
     int discountMinor = 0,
     String discountReason = '',
+    int extraDays = 0,
   }) async {
     await client.rpc(
-      'create_subscription_discounted',
+      extraDays > 0
+          ? 'create_subscription_extra_days'
+          : 'create_subscription_discounted',
       params: {
         'p_gym': gymId,
         'p_member': member,
@@ -187,6 +191,7 @@ class SupabaseOperationsRepository implements OperationsRepository {
         'p_operation': operation,
         'p_discount_minor': discountMinor,
         'p_discount_reason': discountReason.trim(),
+        if (extraDays > 0) 'p_extra_days': extraDays,
       },
     );
   }

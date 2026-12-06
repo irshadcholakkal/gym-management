@@ -23,6 +23,15 @@ import 'record_labels.dart';
 import '../features/members/member_identity.dart';
 import 'calendar_clock_field.dart';
 
+/// Adds calendar months the way PostgreSQL intervals do, clamping the day to
+/// the last day of the target month (Jan 31 + 1 month = Feb 28/29).
+DateTime _addMonths(DateTime date, int months) {
+  final index = date.year * 12 + date.month - 1 + months;
+  final year = index ~/ 12, month = index % 12 + 1;
+  final lastDay = DateTime.utc(year, month + 1, 0).day;
+  return DateTime.utc(year, month, date.day > lastDay ? lastDay : date.day);
+}
+
 Future<void> showServerOperation(
   BuildContext context,
   String type, {
@@ -78,7 +87,8 @@ Future<void> showServerOperation(
       username = TextEditingController();
   final employeeOptions = <String, bool>{};
   final discount = TextEditingController(text: '0.00'),
-      discountReason = TextEditingController();
+      discountReason = TextEditingController(),
+      extraDays = TextEditingController(text: '0');
   if (renewal) {
     final end = DateTime.tryParse(values['end_exclusive'] as String? ?? '');
     if (end != null && end.isAfter(DateTime.parse(date.text))) {
@@ -120,6 +130,28 @@ Future<void> showServerOperation(
     } catch (_) {
       return 0;
     }
+  }
+
+  int extraDaysValue() => int.tryParse(extraDays.text.trim()) ?? 0;
+
+  /// Mirrors public.membership_end on the server, plus the extra days.
+  ({int planDays, DateTime lastDay})? membershipPeriod() {
+    final start = DateTime.tryParse(date.text);
+    final value = selectedPackage()['duration_value'] as int?;
+    if (start == null || value == null || value <= 0) return null;
+    final base = DateTime.utc(start.year, start.month, start.day);
+    final end = switch (selectedPackage()['duration_unit']) {
+      'days' => base.add(Duration(days: value)),
+      'weeks' => base.add(Duration(days: 7 * value)),
+      'months' => _addMonths(base, value),
+      'years' => _addMonths(base, 12 * value),
+      _ => null,
+    };
+    if (end == null) return null;
+    return (
+      planDays: end.difference(base).inDays,
+      lastDay: end.add(Duration(days: extraDaysValue() - 1)),
+    );
   }
 
   MembershipQuote quote() => MembershipQuote(
@@ -264,6 +296,38 @@ Future<void> showServerOperation(
                               SizedBox(height: 14),
                             ],
                           ]),
+                    if (repo.access.canDiscount)
+                      ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          initiallyExpanded: extraDaysValue() > 0,
+                          title: Text('Add extra days (optional)'),
+                          children: [
+                            TextFormField(
+                              controller: extraDays,
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              enabled: !attempted,
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(
+                                labelText: 'Extra days',
+                                prefixIcon: const Icon(
+                                    CupertinoIcons.calendar_badge_plus),
+                                helperText:
+                                    'Added on top of the plan. A 60-day plan with 10 extra days expires after 70 days.',
+                                helperMaxLines: 2,
+                              ),
+                              onChanged: (_) => update(() {}),
+                              validator: (v) {
+                                final text = v?.trim() ?? '';
+                                if (text.isEmpty) return null;
+                                final days = int.tryParse(text);
+                                return days == null || days < 0 || days > 3650
+                                    ? 'Enter a whole number from 0 to 3650'
+                                    : null;
+                              },
+                            ),
+                            SizedBox(height: 14),
+                          ]),
                     if (package != null &&
                         discountValue() <=
                             (selectedPackage()['price_minor'] as int? ?? 0))
@@ -300,6 +364,14 @@ Future<void> showServerOperation(
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
+                            if (membershipPeriod() case final period?) ...[
+                              SizedBox(height: 6),
+                              Text(extraDaysValue() > 0
+                                  ? 'Duration: ${period.planDays} days + ${extraDaysValue()} extra = ${period.planDays + extraDaysValue()} days'
+                                  : 'Duration: ${period.planDays} days'),
+                              Text(
+                                  'Last valid day: ${displayDate(period.lastDay.toIso8601String().substring(0, 10))}'),
+                            ],
                           ],
                         ),
                       ),
@@ -566,6 +638,9 @@ Future<void> showServerOperation(
                             discountReason: repo.access.canDiscount
                                 ? discountReason.text.trim()
                                 : '',
+                            extraDays: repo.access.canDiscount
+                                ? extraDaysValue()
+                                : 0,
                           );
                         case 'transition':
                           await operations.transition(
@@ -670,6 +745,7 @@ Future<void> showServerOperation(
     username,
     discount,
     discountReason,
+    extraDays,
   ]) {
     c.dispose();
   }

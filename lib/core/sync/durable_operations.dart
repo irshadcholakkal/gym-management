@@ -132,6 +132,7 @@ class DurableOperations implements OperationsRepository {
     String operation, {
     int discountMinor = 0,
     String discountReason = '',
+    int extraDays = 0,
   }) =>
       _command(
         'subscribe',
@@ -145,6 +146,7 @@ class DurableOperations implements OperationsRepository {
             'discount_minor': discountMinor,
             'discount_reason': discountReason.trim(),
           },
+          if (extraDays != 0) 'extra_days': extraDays,
         },
         (id) => inner.subscribe(
           member,
@@ -153,6 +155,7 @@ class DurableOperations implements OperationsRepository {
           id,
           discountMinor: discountMinor,
           discountReason: discountReason,
+          extraDays: extraDays,
         ),
       );
   @override
