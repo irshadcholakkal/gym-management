@@ -34,12 +34,14 @@ class _PauseSummary extends StatelessWidget {
     required this.date,
     required this.days,
     required this.administrator,
+    required this.today,
   });
   final PausePlan plan;
   final String action;
   final DateTime? date;
   final int? days;
   final bool administrator;
+  final DateTime? today;
 
   String _d(DateTime value) =>
       displayDate(value.toIso8601String().substring(0, 10));
@@ -48,7 +50,7 @@ class _PauseSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = <(IconData, String, String)>[];
     DateTime? current = plan.currentLastDay, updated;
-    String? latest, warning;
+    String? latest, warning, note;
     final start = date, n = days;
     final valid = n != null && n > 0 && n <= plan.remaining;
 
@@ -74,6 +76,14 @@ class _PauseSummary extends StatelessWidget {
           _d(last.add(const Duration(days: 1)))
         ));
         updated = plan.lastDayAfterPause(n);
+        final now = today;
+        if (now != null && start.isAfter(now)) {
+          note =
+              'Scheduled pause. The membership stays active until ${_d(start.subtract(const Duration(days: 1)))} and pauses on ${_d(start)}.';
+        } else if (now != null && last.isBefore(now)) {
+          note =
+              'This pause is already over, so it is recorded as finished and the membership stays active.';
+        }
       }
       if (maxLast != null && (!valid || n < plan.remaining)) {
         latest = plan.lastDayAfterPause(plan.remaining) == null
@@ -95,7 +105,9 @@ class _PauseSummary extends StatelessWidget {
       if (open != null) {
         rows.add((
           CupertinoIcons.pause_circle,
-          'Paused since',
+          today != null && plan.scheduled(today!)
+              ? 'Pause starts on'
+              : 'Paused since',
           displayDate(open['start_date'])
         ));
       }
@@ -121,7 +133,9 @@ class _PauseSummary extends StatelessWidget {
       if (open != null) {
         rows.add((
           CupertinoIcons.pause_circle,
-          'Paused since',
+          today != null && plan.scheduled(today!)
+              ? 'Pause starts on'
+              : 'Paused since',
           displayDate(open['start_date'])
         ));
         if (open['intended_resume_date'] != null) {
@@ -135,7 +149,10 @@ class _PauseSummary extends StatelessWidget {
       if (plan.resume(start, administrator: administrator) case final r?) {
         rows.add((CupertinoIcons.clock, 'Pause days counted', '${r.days}'));
         updated = r.lastDay;
-        if (r.resumeOn != start) {
+        if (r.days == 0) {
+          note =
+              'Resuming on the day the pause starts calls it off. No pause days are used and the expiry goes back to what it was before the pause.';
+        } else if (r.resumeOn != start) {
           warning =
               'The pause cannot run past ${_d(r.resumeOn)}, so the membership resumes on that day.';
         }
@@ -184,11 +201,10 @@ class _PauseSummary extends StatelessWidget {
             const Spacer(),
             Text.rich(TextSpan(children: [
               TextSpan(
-                  text: '${plan.remaining}',
+                  text: '${plan.left}',
                   style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color:
-                          plan.remaining > 0 ? scheme.primary : scheme.error)),
+                      color: plan.left > 0 ? scheme.primary : scheme.error)),
               TextSpan(text: ' of $allowance days left', style: muted),
             ])),
           ]),
@@ -197,12 +213,18 @@ class _PauseSummary extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               minHeight: 6,
-              value: allowance <= 0 ? 1 : plan.used / allowance,
+              value: allowance <= 0
+                  ? 1
+                  : (plan.usedWithOpen / allowance).clamp(0, 1).toDouble(),
               backgroundColor: scheme.primary.withValues(alpha: 0.12),
             ),
           ),
           const SizedBox(height: 4),
-          Text('${plan.used} used in earlier pauses', style: muted),
+          Text(
+              plan.openDays > 0
+                  ? '${plan.used} used in earlier pauses · ${plan.openDays} in the current pause'
+                  : '${plan.used} used in earlier pauses',
+              style: muted),
           if (rows.isNotEmpty) ...[
             const Divider(height: 24),
             for (final (icon, label, value) in rows) row(icon, label, value),
@@ -252,6 +274,26 @@ class _PauseSummary extends StatelessWidget {
                   'Using all ${plan.remaining} days would extend it to $latest.',
                   style: muted),
             ],
+          ],
+          if (note != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child:
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(CupertinoIcons.info_circle,
+                    size: 18, color: scheme.onPrimaryContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(note,
+                        style: TextStyle(color: scheme.onPrimaryContainer))),
+              ]),
+            ),
           ],
           if (warning != null) ...[
             const SizedBox(height: 12),
@@ -379,8 +421,13 @@ Future<void> showServerOperation(
   }
   var role = GymRole.trainer;
   var method = 'cash',
-      action =
-          initialAction ?? (values['status'] == 'paused' ? 'resume' : 'pause');
+      action = initialAction ??
+          (values['status'] == 'paused' || pausePlan.open != null
+              ? 'resume'
+              : 'pause');
+  final today = PausePlan.day(todayText);
+  // A scheduled pause (starting later) can be changed or called off too.
+  final pauseOpen = values['status'] == 'paused' || pausePlan.open != null;
   String? member = renewal
           ? values['member_id'] as String?
           : record?.kind == 'members'
@@ -670,7 +717,7 @@ Future<void> showServerOperation(
                               const Icon(CupertinoIcons.slider_horizontal_3)),
                       items: [
                         for (final a in [
-                          if (values['status'] == 'paused') ...[
+                          if (pauseOpen) ...[
                             'resume',
                             'edit_pause',
                           ] else if (['active', 'expired']
@@ -718,14 +765,17 @@ Future<void> showServerOperation(
                           return 'Enter a valid calendar date';
                         }
                         if (type != 'transition') return null;
-                        if (v!.compareTo(todayText) > 0) {
+                        // A pause may start in the past or the future;
+                        // resume and other changes use today or earlier.
+                        if (action != 'pause' && v!.compareTo(todayText) > 0) {
                           return 'Choose today or an earlier date';
                         }
                         final start = values['start_date']?.toString();
-                        if (start != null && v.compareTo(start) < 0) {
+                        if (start != null && v!.compareTo(start) < 0) {
                           return 'This is before the membership started (${displayDate(start)})';
                         }
-                        if (v.compareTo(todayText) < 0 &&
+                        if (!['pause', 'resume'].contains(action) &&
+                            v!.compareTo(todayText) < 0 &&
                             !repo.access.administer) {
                           return 'Only an administrator can choose a past date';
                         }
@@ -734,13 +784,8 @@ Future<void> showServerOperation(
                             !parsed.isBefore(pausePlan.endExclusive!)) {
                           return 'The membership has ended by this date';
                         }
-                        final open =
-                            PausePlan.day(pausePlan.open?['start_date']);
-                        if (action == 'resume' &&
-                            open != null &&
-                            parsed.isBefore(open)) {
-                          return 'This is before the pause started (${displayDate(pausePlan.open!['start_date'])})';
-                        }
+                        // Resuming on or before the pause start calls the
+                        // pause off (0 days); the summary explains it.
                         return null;
                       },
                     ),
@@ -816,6 +861,7 @@ Future<void> showServerOperation(
                           date: PausePlan.day(date.text),
                           days: int.tryParse(pauseDays.text.trim()),
                           administrator: repo.access.administer,
+                          today: today,
                         ),
                       ),
                     ],

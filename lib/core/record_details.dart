@@ -421,7 +421,13 @@ class RecordDetails extends StatelessWidget {
                         }),
                         paymentHistoryLoaded: snapshot.hasData &&
                             repository.access
-                                .canOpen(WorkspaceSection.payments)),
+                                .canOpen(WorkspaceSection.payments),
+                        hasOpenPause: records.any((r) {
+                          if (r.kind != 'subscription_pauses') return false;
+                          final p = labels.lookup(r.kind, r.id);
+                          return p['subscription_id'] == current.id &&
+                              p['resume_date'] == null;
+                        })),
                   if (member && photos != null)
                     _DetailSection(
                         title: 'Profile photo',
@@ -497,8 +503,8 @@ class RecordDetails extends StatelessWidget {
                             pauses: [
                               for (final r in records)
                                 if (r.kind == 'subscription_pauses' &&
-                                    labels.lookup(r.kind, r.id)[
-                                            'subscription_id'] ==
+                                    labels.lookup(
+                                            r.kind, r.id)['subscription_id'] ==
                                         current.id)
                                   labels.lookup(r.kind, r.id)
                             ],
@@ -727,7 +733,9 @@ class _RecordOperations extends StatelessWidget {
       required this.onOperation,
       required this.access,
       this.hasPaymentHistory = false,
-      this.paymentHistoryLoaded = true});
+      this.paymentHistoryLoaded = true,
+      this.hasOpenPause = false});
+  final bool hasOpenPause;
   final GymAccess access;
   final bool hasPaymentHistory;
   final bool paymentHistoryLoaded;
@@ -743,7 +751,8 @@ class _RecordOperations extends StatelessWidget {
               access: access,
               onAction: onOperation,
               hasPaymentHistory: hasPaymentHistory,
-              paymentHistoryLoaded: paymentHistoryLoaded));
+              paymentHistoryLoaded: paymentHistoryLoaded,
+              hasOpenPause: hasOpenPause));
     }
     final data = jsonDecode(record.payload) as Map<String, dynamic>;
     final balance = (data['total_minor'] as int? ?? 0) -

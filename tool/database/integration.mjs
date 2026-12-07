@@ -19,7 +19,8 @@ await db.exec(`
   create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
   create table storage.objects(id uuid primary key,bucket_id text,name text,owner_id text,metadata jsonb); alter table storage.objects enable row level security;
   grant usage on schema storage to authenticated; grant select,insert,delete on storage.objects to authenticated;
-  create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;
+  create function storage.foldername(text) returns text[] language sql as $$ select (string_to_array($1,'/'))[1:array_length(string_to_array($1,'/'),1)-1] $$;
+  create function storage.filename(text) returns text language sql as $$ select (string_to_array($1,'/'))[array_length(string_to_array($1,'/'),1)] $$;
 `);
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 for (const name of (await readdir(migrations)).filter(n => n.endsWith('.sql')).sort()) {
@@ -55,18 +56,67 @@ await check('Three calendar months end exclusively on April 1',async()=>{
   assert.equal(subscription.end_exclusive,'2026-04-01'); assert.equal(invoice.total_minor,30000);
 });
 await check('20-day pause restores exactly 20 paid days',async()=>{
-  subscription=await rpc('transition_subscription',[gymA,subscription.id,subscription.version,'pause','2026-02-01','Travel',randomUUID(),0]);
-  subscription=await rpc('transition_subscription',[gymA,subscription.id,subscription.version,'resume','2026-02-21','Returned',randomUUID(),0]);
+  // Recorded late: the pause is already over, so it is stored as finished.
+  subscription=await rpc('transition_subscription',[gymA,subscription.id,subscription.version,'pause','2026-02-01','Travel',randomUUID(),20]);
   assert.equal(subscription.end_exclusive,'2026-04-21');
 });
 await check('Overlapping historical pauses are rejected by database',async()=>{
   await assert.rejects(()=>rpc('transition_subscription',[gymA,subscription.id,subscription.version,'pause','2026-02-10','Overlap',randomUUID(),0]),e=>e.code==='23P01');
 });
 await check('Multiple pauses preserve history and accumulate dates',async()=>{
-  subscription=await rpc('transition_subscription',[gymA,subscription.id,subscription.version,'pause','2026-03-01','Travel',randomUUID(),0]);
-  subscription=await rpc('transition_subscription',[gymA,subscription.id,subscription.version,'resume','2026-03-06','Returned',randomUUID(),0]);
+  subscription=await rpc('transition_subscription',[gymA,subscription.id,subscription.version,'pause','2026-03-01','Travel',randomUUID(),5]);
   assert.equal(subscription.end_exclusive,'2026-04-26');
 });
+{
+  const pauseMember=randomUUID();
+  await rpc('apply_sync_operation',[gymA,randomUUID(),'members',pauseMember,0,{full_name:'Pause dates',phone:'+971501112233',email:'pause@example.com',joining_date:'2026-01-01',status:'active'}]);
+  const day=async offset=>(await db.query("select ((now() at time zone timezone)::date+$2::int)::text as d from public.gyms where id=$1",[gymA,offset])).rows[0].d;
+  const today=await day(0), past=await day(-5), future=await day(5);
+  let s=(await rpc('create_subscription',[gymA,pauseMember,packageId,past,randomUUID()])).subscription;
+  const original=s.end_exclusive;
+  const plus=async n=>(await db.query('select ($1::date+$2::int)::text as d',[original,n])).rows[0].d;
+  const t=(action,date,days)=>rpc('transition_subscription',[gymA,s.id,s.version,action,date,'Test',randomUUID(),days]);
+  await check('Future pause is scheduled: membership stays active, expiry moves by the planned days',async()=>{
+    s=await t('pause',future,10);
+    assert.equal(s.status,'active'); assert.equal(s.end_exclusive,await plus(10));
+  });
+  await check('Only one open or scheduled pause at a time',async()=>{
+    await assert.rejects(()=>t('pause',today,3),/already has a pause/);
+  });
+  await check('Scheduled pause length can be changed before it starts',async()=>{
+    s=await t('edit_pause',today,4);
+    assert.equal(s.status,'active'); assert.equal(s.end_exclusive,await plus(4));
+  });
+  await check('Scheduled pause can be called off: 0 days, expiry restored',async()=>{
+    s=await t('resume',today,0);
+    assert.equal(s.status,'active'); assert.equal(s.end_exclusive,original);
+  });
+  await check('Same-day pause and resume uses 0 days and restores the expiry',async()=>{
+    s=await t('pause',today,7);
+    assert.equal(s.status,'paused'); assert.equal(s.end_exclusive,await plus(7));
+    s=await t('resume',today,0);
+    assert.equal(s.status,'active'); assert.equal(s.end_exclusive,original);
+  });
+  await check('Past pause still running: paused, expiry includes planned days',async()=>{
+    s=await t('pause',await day(-2),8);
+    assert.equal(s.status,'paused'); assert.equal(s.end_exclusive,await plus(8));
+    s=await t('resume',today,0);
+    assert.equal(s.status,'active'); assert.equal(s.end_exclusive,await plus(2));
+  });
+  await check('Past pause already over is recorded as finished',async()=>{
+    s=await t('pause',past,2);
+    assert.equal(s.status,'active'); assert.equal(s.end_exclusive,await plus(4));
+  });
+  await check('Scheduled pause starts automatically when its day arrives',async()=>{
+    s=await t('pause',future,3);
+    await db.exec('reset role');
+    await db.query("update public.subscription_pauses set start_date=start_date-5,intended_resume_date=intended_resume_date-5 where subscription_id=$1 and resume_date is null",[s.id]);
+    await db.query('select private.resume_finished_pauses()');
+    const row=(await db.query('select status from public.subscriptions where id=$1',[s.id])).rows[0];
+    await login(a);
+    assert.equal(row.status,'paused');
+  });
+}
 await check('Partial payment and retry yield one immutable receipt',async()=>{
   const op=randomUUID();
   const first=await rpc('post_payment',[gymA,invoice.id,10000,'cash','Desk collection',op]);

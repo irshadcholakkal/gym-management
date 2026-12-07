@@ -13,8 +13,12 @@ class MembershipActions extends StatelessWidget {
       required this.access,
       required this.onAction,
       this.hasPaymentHistory = false,
-      this.paymentHistoryLoaded = true});
+      this.paymentHistoryLoaded = true,
+      this.hasOpenPause = false});
   final CachedRecord record;
+
+  /// True when a pause is in progress or scheduled to start later.
+  final bool hasOpenPause;
   final GymAccess access;
   final bool hasPaymentHistory;
   final bool paymentHistoryLoaded;
@@ -34,6 +38,7 @@ class MembershipActions extends StatelessWidget {
           : const SizedBox.shrink();
     }
     final current = ['active', 'expiring_soon'].contains(status);
+    final paused = status == 'paused' || (hasOpenPause && current);
     final more = <(String, String, IconData)>[
       if (current)
         ('package', 'Change plan', CupertinoIcons.arrow_2_squarepath),
@@ -57,11 +62,17 @@ class MembershipActions extends StatelessWidget {
           if (current || status == 'expired')
             button('subscribe', 'Renew membership',
                 CupertinoIcons.arrow_2_circlepath),
-          if (current)
+          // Expired memberships can still record a past pause that fell
+          // inside the paid period.
+          if ((current || status == 'expired') && !paused)
             button('pause', 'Pause membership', CupertinoIcons.pause_circle),
-          if (status == 'paused')
-            button('resume', 'Resume membership', CupertinoIcons.play_circle),
-          if (status == 'paused')
+          if (paused)
+            status == 'paused'
+                ? button(
+                    'resume', 'Resume membership', CupertinoIcons.play_circle)
+                : button('resume', 'Cancel scheduled pause',
+                    CupertinoIcons.xmark_circle),
+          if (paused)
             button('edit_pause', 'Change pause', CupertinoIcons.pencil),
           if (access.canOpen(WorkspaceSection.payments))
             button('invoices', 'View invoices', CupertinoIcons.doc_text),
@@ -73,26 +84,26 @@ class MembershipActions extends StatelessWidget {
                 tooltip: 'More membership options',
                 onSelected: (action) => onAction(action, record),
                 itemBuilder: (_) => [
-                  for (final (action, label, icon) in more)
-                    PopupMenuItem<String>(
-                        value: action,
-                        enabled: action != 'delete' ||
-                            (paymentHistoryLoaded && !hasPaymentHistory),
-                        child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(icon, size: 20),
-                            title: Text(label),
-                            subtitle: action != 'delete'
-                                ? null
-                                : hasPaymentHistory
-                                    ? const Text(
-                                        'Payment history must be retained')
-                                    : !paymentHistoryLoaded
+                      for (final (action, label, icon) in more)
+                        PopupMenuItem<String>(
+                            value: action,
+                            enabled: action != 'delete' ||
+                                (paymentHistoryLoaded && !hasPaymentHistory),
+                            child: ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(icon, size: 20),
+                                title: Text(label),
+                                subtitle: action != 'delete'
+                                    ? null
+                                    : hasPaymentHistory
                                         ? const Text(
-                                            'Payment history is unavailable')
-                                        : null))
-                ],
+                                            'Payment history must be retained')
+                                        : !paymentHistoryLoaded
+                                            ? const Text(
+                                                'Payment history is unavailable')
+                                            : null))
+                    ],
                 child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [

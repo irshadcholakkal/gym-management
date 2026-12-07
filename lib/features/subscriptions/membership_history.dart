@@ -83,9 +83,8 @@ class _MembershipHistoryState extends State<MembershipHistory> {
               'reason': p['reason'],
             }
         ];
-    final snapshot = m['package_snapshot'] is Map
-        ? m['package_snapshot'] as Map
-        : const {};
+    final snapshot =
+        m['package_snapshot'] is Map ? m['package_snapshot'] as Map : const {};
     final extra = (snapshot['extra_days'] as num?)?.toInt() ?? 0;
 
     // Creation: from the server when present, otherwise from the record.
@@ -115,17 +114,23 @@ class _MembershipHistoryState extends State<MembershipHistory> {
       entries.add((
         sort: '${p['start_date']}',
         icon: CupertinoIcons.pause_circle,
-        title: days == null ? 'Paused' : 'Paused for $days days',
+        title: days == null
+            ? 'Paused'
+            : days == 0
+                ? 'Pause called off'
+                : 'Paused for $days ${days == 1 ? 'day' : 'days'}',
         subtitle: _join([
           end == null
               ? 'From ${displayDate(p['start_date'])}'
-              : 'From ${displayDate(p['start_date'])} to ${_lastDay(end.toIso8601String())}',
+              : days == 0
+                  ? 'Planned from ${displayDate(p['start_date'])} · no pause days used'
+                  : 'From ${displayDate(p['start_date'])} to ${_lastDay(end.toIso8601String())}',
           p['reason']?.toString(),
           p['actor'] == null ? null : 'by ${p['actor']}',
         ]),
         highlight: false,
       ));
-      if (resumed != null) {
+      if (resumed != null && days != 0) {
         entries.add((
           sort: '${p['resume_date']}',
           icon: CupertinoIcons.play_circle,
@@ -137,7 +142,7 @@ class _MembershipHistoryState extends State<MembershipHistory> {
           ]),
           highlight: false,
         ));
-      } else if (planned != null) {
+      } else if (resumed == null && planned != null) {
         entries.add((
           sort: '${p['planned_resume_date']}',
           icon: CupertinoIcons.clock,
@@ -165,6 +170,7 @@ class _MembershipHistoryState extends State<MembershipHistory> {
           'cancel' => CupertinoIcons.xmark_circle,
           'plan_change' => CupertinoIcons.arrow_2_squarepath,
           'edit_pause' => CupertinoIcons.pencil,
+          'pause_start' => CupertinoIcons.pause_circle,
           _ => CupertinoIcons.doc_text,
         },
         title: switch (action) {
@@ -172,6 +178,7 @@ class _MembershipHistoryState extends State<MembershipHistory> {
           'cancel' => 'Cancelled',
           'plan_change' => 'Package changed',
           'edit_pause' => 'Pause length changed',
+          'pause_start' => 'Scheduled pause started',
           _ => displayLabel(action),
         },
         subtitle: _join([
@@ -213,8 +220,9 @@ class _MembershipHistoryState extends State<MembershipHistory> {
           children: [
             Wrap(spacing: 8, runSpacing: 8, children: [
               Chip(label: Text('Pause allowance: ${plan.allowance} days')),
-              Chip(label: Text('Used: ${plan.used} days')),
-              Chip(label: Text('Left: ${plan.remaining} days')),
+              // The open pause counts as planned, matching the expiry date.
+              Chip(label: Text('Used: ${plan.usedWithOpen} days')),
+              Chip(label: Text('Left: ${plan.left} days')),
             ]),
             const SizedBox(height: 8),
             if (snapshot.connectionState == ConnectionState.waiting)
