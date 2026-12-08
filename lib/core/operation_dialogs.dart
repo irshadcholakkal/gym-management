@@ -146,10 +146,20 @@ class _PauseSummary extends StatelessWidget {
           ));
         }
       }
-      if (plan.resume(start, administrator: administrator) case final r?) {
+      if (plan.resume(start, administrator: administrator, today: today)
+          case final r?) {
         rows.add((CupertinoIcons.clock, 'Pause days counted', '${r.days}'));
         updated = r.lastDay;
-        if (r.days == 0) {
+        final now = today;
+        if (r.days > 0 && now != null && start.isAfter(now)) {
+          if (r.resumeOn == start) {
+            note =
+                'Resume scheduled. The membership stays paused and resumes by itself on ${_d(start)}.';
+          } else {
+            warning =
+                'Only ${plan.remaining} pause days are available, so the latest resume date is ${_d(r.resumeOn)}.';
+          }
+        } else if (r.days == 0) {
           note =
               'Resuming on the day the pause starts calls it off. No pause days are used and the expiry goes back to what it was before the pause.';
         } else if (r.resumeOn != start) {
@@ -767,7 +777,9 @@ Future<void> showServerOperation(
                         if (type != 'transition') return null;
                         // A pause may start in the past or the future;
                         // resume and other changes use today or earlier.
-                        if (action != 'pause' && v!.compareTo(todayText) > 0) {
+                        // Pause and resume may be scheduled for later.
+                        if (!['pause', 'resume'].contains(action) &&
+                            v!.compareTo(todayText) > 0) {
                           return 'Choose today or an earlier date';
                         }
                         final start = values['start_date']?.toString();

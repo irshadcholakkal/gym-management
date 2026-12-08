@@ -60,13 +60,22 @@ begin
 
   elsif p_action='resume' then
     if pause.id is null then raise exception 'Membership is not paused'; end if;
-    if p_date is null or p_date>today then raise exception 'Choose today or an earlier date to resume'; end if;
+    if p_date is null then raise exception 'Choose a resume date'; end if;
     -- Resuming before the start (or on it) calls the pause off: 0 days.
     if p_date<pause.start_date then p_date=pause.start_date; end if;
+    if p_date>today and p_date>pause.start_date then
+      -- Scheduled resume: the pause stays on and ends by itself on p_date.
+      if p_date-pause.start_date>left_days and not public.can_administer(p_gym) then
+        raise exception 'This resume date makes the pause longer than the % pause days left', left_days;
+      end if;
+      update public.subscription_pauses set intended_resume_date=p_date,updated_at=now(),version=version+1 where id=pause.id;
+      update public.subscriptions set status=case when pause.start_date>today then 'active' else 'paused' end where id=s.id;
+    else
     if pause.intended_resume_date is not null and p_date>pause.intended_resume_date then p_date=pause.intended_resume_date; end if;
     if p_date-pause.start_date>left_days and not public.can_administer(p_gym) then p_date=pause.start_date+left_days; end if;
     update public.subscription_pauses set resume_date=p_date,resumed_by=auth.uid(),updated_at=now(),version=version+1 where id=pause.id;
     update public.subscriptions set status=case when public.effective_subscription_end(p_gym,s.id,today)<=today then 'expired' else 'active' end where id=s.id;
+    end if;
 
   elsif p_action='edit_pause' then
     -- p_days is the new total length, counted from the pause start.

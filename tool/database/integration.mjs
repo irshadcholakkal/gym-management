@@ -100,6 +100,9 @@ await check('Multiple pauses preserve history and accumulate dates',async()=>{
   await check('Past pause still running: paused, expiry includes planned days',async()=>{
     s=await t('pause',await day(-2),8);
     assert.equal(s.status,'paused'); assert.equal(s.end_exclusive,await plus(8));
+    // Scheduled resume in 3 days: still paused, pause now 5 days long.
+    s=await t('resume',await day(3),0);
+    assert.equal(s.status,'paused'); assert.equal(s.end_exclusive,await plus(5));
     s=await t('resume',today,0);
     assert.equal(s.status,'active'); assert.equal(s.end_exclusive,await plus(2));
   });

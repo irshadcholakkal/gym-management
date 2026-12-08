@@ -92,13 +92,18 @@ class PausePlan {
   /// day calls the pause off: 0 days, and the expiry returns to what it was
   /// before the pause.
   ({DateTime resumeOn, int days, DateTime lastDay})? resume(DateTime resumeOn,
-      {bool administrator = false}) {
+      {bool administrator = false, DateTime? today}) {
     final pause = open, end = endExclusive;
     final start = day(pause?['start_date']);
     if (pause == null || end == null || start == null) return null;
     final planned = day(pause['intended_resume_date']);
     var effective = resumeOn.isBefore(start) ? start : resumeOn;
-    if (planned != null && effective.isAfter(planned)) effective = planned;
+    // A future date schedules the resume and may move the planned date
+    // either way; a past date cannot go beyond the planned resume.
+    final scheduledResume = today != null && effective.isAfter(today);
+    if (!scheduledResume && planned != null && effective.isAfter(planned)) {
+      effective = planned;
+    }
     final cap = start.add(Duration(days: remaining));
     if (!administrator && effective.isAfter(cap)) effective = cap;
     // A planned pause is already included in end_exclusive; an unplanned
